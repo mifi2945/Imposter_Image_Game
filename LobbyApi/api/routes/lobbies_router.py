@@ -8,10 +8,14 @@ from database import (
 )
 from util.auth import AuthUser
 
+from routes.lobby_orchestrator_router import router as orchestrator_router
+from routes.lobby_player_router import router as player_router
 from routes.lobby_router import router as lobby_router
 
 router = APIRouter(tags=["lobbies"], prefix="/lobbies")
 router.include_router(lobby_router)
+router.include_router(orchestrator_router)
+router.include_router(player_router)
 
 @router.get(
     "/",

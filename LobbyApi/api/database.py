@@ -110,6 +110,192 @@ def get_user_lobby_id(username: str) -> str | None:
         client.close()
 
 
+def add_lobby_player(lobby_id: str, username: str) -> bool:
+    info_key = f"lobby:{lobby_id}:info"
+    players_key = f"lobby:{lobby_id}:players"
+    player_active_key = f"player:{username}:lobby"
+
+    client = _get_redis_client()
+    try:
+        if not client.exists(info_key):
+            return False
+
+        lobby_ttl = client.ttl(info_key)
+        pipe = client.pipeline()
+        pipe.sadd(players_key, username)
+        pipe.set(
+            player_active_key,
+            lobby_id,
+            ex=lobby_ttl if lobby_ttl > 0 else LOBBY_TTL,
+        )
+        pipe.execute()
+        return True
+    finally:
+        client.close()
+
+
+def remove_lobby_player(lobby_id: str, username: str) -> bool:
+    info_key = f"lobby:{lobby_id}:info"
+    code_key = f"lobby:{lobby_id}:code"
+    state_key = f"lobby:{lobby_id}:state"
+    players_key = f"lobby:{lobby_id}:players"
+    round_key = f"lobby:{lobby_id}:round"
+    player_active_key = f"player:{username}:lobby"
+
+    client = _get_redis_client()
+    try:
+        info = client.hgetall(info_key)
+        usernames = client.smembers(players_key)
+        if not info or username not in usernames:
+            return False
+
+        round_id = client.get(round_key)
+        votes_key = f"lobby:{lobby_id}:votes:{round_id}" if round_id is not None else None
+        remaining_usernames = usernames - {username}
+        votes = client.hgetall(votes_key) if votes_key is not None else {}
+        pipe = client.pipeline()
+        pipe.srem(players_key, username)
+        if client.get(player_active_key) == lobby_id:
+            pipe.delete(player_active_key)
+
+        if not remaining_usernames:
+            keys_to_delete = [info_key, code_key, state_key, players_key, round_key]
+            if votes_key is not None:
+                keys_to_delete.append(votes_key)
+            pipe.delete(*keys_to_delete)
+            pipe.zrem("lobbies:open", lobby_id)
+        else:
+            if info.get("host_username") == username:
+                new_owner = sorted(remaining_usernames)[0]
+                pipe.hset(info_key, "host_username", new_owner)
+
+            if votes_key is not None:
+                for voter, suspect in votes.items():
+                    if voter == username or suspect == username:
+                        pipe.hdel(votes_key, voter)
+
+        pipe.execute()
+        return True
+    finally:
+        client.close()
+
+
+def set_lobby_state(lobby_id: str, state: str) -> bool:
+    state_key = f"lobby:{lobby_id}:state"
+    client = _get_redis_client()
+    try:
+        if not client.exists(state_key):
+            return False
+        return bool(client.set(state_key, state, keepttl=True))
+    finally:
+        client.close()
+
+
+def get_lobby_state(lobby_id: str) -> str | None:
+    client = _get_redis_client()
+    try:
+        return client.get(f"lobby:{lobby_id}:state")
+    finally:
+        client.close()
+
+
+def get_lobby_round(lobby_id: str) -> int | None:
+    info_key = f"lobby:{lobby_id}:info"
+    round_key = f"lobby:{lobby_id}:round"
+    client = _get_redis_client()
+    try:
+        if not client.exists(info_key):
+            return None
+        round_id = client.get(round_key)
+        return int(round_id) if round_id is not None else None
+    finally:
+        client.close()
+
+
+def set_lobby_round(lobby_id: str, round_id: int) -> bool:
+    info_key = f"lobby:{lobby_id}:info"
+    round_key = f"lobby:{lobby_id}:round"
+    client = _get_redis_client()
+    try:
+        if not client.exists(info_key) or round_id < 0:
+            return False
+        return bool(client.set(round_key, round_id, keepttl=True))
+    finally:
+        client.close()
+
+
+def get_lobby_usernames(lobby_id: str) -> list[str] | None:
+    info_key = f"lobby:{lobby_id}:info"
+    players_key = f"lobby:{lobby_id}:players"
+    client = _get_redis_client()
+    try:
+        if not client.exists(info_key):
+            return None
+        return sorted(client.smembers(players_key))
+    finally:
+        client.close()
+
+
+def get_lobby_votes(
+    lobby_id: str,
+    round_id: int | None = None,
+) -> dict[str, str] | None:
+    info_key = f"lobby:{lobby_id}:info"
+    round_key = f"lobby:{lobby_id}:round"
+    client = _get_redis_client()
+    try:
+        if not client.exists(info_key):
+            return None
+        if round_id is None:
+            current_round = client.get(round_key)
+            if current_round is None:
+                return None
+            round_id = int(current_round)
+        votes_key = f"lobby:{lobby_id}:votes:{round_id}"
+        return client.hgetall(votes_key)
+    finally:
+        client.close()
+
+
+def submit_lobby_vote(
+    lobby_id: str,
+    username: str,
+    suspect_username: str,
+) -> int | None:
+    info_key = f"lobby:{lobby_id}:info"
+    state_key = f"lobby:{lobby_id}:state"
+    players_key = f"lobby:{lobby_id}:players"
+    round_key = f"lobby:{lobby_id}:round"
+
+    client = _get_redis_client()
+    try:
+        if (
+            not client.exists(info_key)
+            or client.get(state_key) != "voting"
+            or username == suspect_username
+        ):
+            return None
+
+        usernames = client.smembers(players_key)
+        if username not in usernames or suspect_username not in usernames:
+            return None
+
+        round_id = client.get(round_key)
+        if round_id is None:
+            return None
+        votes_key = f"lobby:{lobby_id}:votes:{round_id}"
+        lobby_ttl = client.ttl(info_key)
+        votes_exist = client.exists(votes_key)
+        pipe = client.pipeline()
+        pipe.hset(votes_key, username, suspect_username)
+        if not votes_exist and lobby_ttl >= 0:
+            pipe.expire(votes_key, max(lobby_ttl, 1))
+        pipe.execute()
+        return int(round_id)
+    finally:
+        client.close()
+
+
 def get_lobbies() -> list[Lobby]:
     client = _get_redis_client()
     try:
