@@ -3,7 +3,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from routes.lobby_router import router as lobby_router
+from routes.lobbies_router import router as lobbies_router
 
 app = FastAPI()
 app.add_middleware(
@@ -16,7 +16,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(lobby_router)
+
+app.include_router(lobbies_router)
 
 
 @app.get("/")
