@@ -21,5 +21,6 @@ app.include_router(lobbies_router)
 
 
 @app.get("/")
+@app.get("/health")
 async def root() -> dict[str, str]:
     return {"message": "Lobby service is running"}

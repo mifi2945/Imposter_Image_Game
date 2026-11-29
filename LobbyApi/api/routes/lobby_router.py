@@ -47,3 +47,12 @@ async def remove_player(lobby_id: int, username: str, authUser: AuthUser) -> Non
 )
 async def vote(lobby_id: int, suspect_username: str, authUser: AuthUser) -> None:
     not_implemented()
+
+@router.post(
+    "/start",
+    responses={401: {"description": "Unauthorized"}, 501: {"description": "Not implemented"}},
+)
+async def start_lobby(lobby_id: int, user: AuthUser) -> None:
+    # TODO user must be current owner of lobby
+    # TODO start the game
+    not_implemented()

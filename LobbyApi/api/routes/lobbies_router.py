@@ -4,7 +4,10 @@ from objects.lobby import Lobby, NewLobbyRequestBody
 from util.auth import AuthUser
 from util.misc import not_implemented
 
+from lobbies_router import router as lobby_router
+
 router = APIRouter(tags=["lobbies"], prefix="/lobbies")
+router.include_router(lobby_router)
 
 @router.get(
     "/",
@@ -30,18 +33,3 @@ async def create_lobby(body: NewLobbyRequestBody, user: AuthUser) -> Lobby:
     # TODO enforce single lobby per user
     # TODO create lobby
     not_implemented()
-
-
-@router.post(
-    "/start",
-    responses={401: {"description": "Unauthorized"}, 501: {"description": "Not implemented"}},
-)
-async def start_lobby(user: AuthUser) -> None:
-    # TODO user must be current owner of lobby
-    # TODO start the game
-    not_implemented()
-
-
-
-from lobbies_router import router as lobby_router
-router.include_router(lobby_router)
