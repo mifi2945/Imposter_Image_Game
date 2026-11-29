@@ -1,37 +1,55 @@
-Lobby Object: 
-name: string
-code: string
-userIds: number[]
+Lobby Object:
+info: LobbyInfo
+code: string (entry code; empty for private lobbies)
+state: string
+usernames: string[]
 round: number
 
-GET /lobbies
-Get a list of all lobbies
+LobbyInfo:
+name: string
+host_username: string
+created_at: string
+max_players: number
+private: boolean
+
+GET /lobbies/
+Get all stored lobbies
 200 - Returns a list of Lobby objects
-401 - Unauthorized (user not logged in)
-GET /lobbies/{id}
-Get a lobby by id
-200 - Returns a Lobby object
-401 - Unauthorized (user not logged in)
-404 - Not Found
+401 - Unauthorized
+
 POST /lobbies/new
 Create a new lobby
-Body: NewLobbyRequestBody
-creatorUserId: number
-lobbyName: string
-201 - Success, returns created lobby object
-400 - Validation failed
-401 - Unauthorized (user not logged in)
-POST /lobbies/start
-Start game
- POST /game/startGame
-POST /lobbies/join/ws
-username: string
-game_id?: number
+Body: LobbyInfo
+name: string
+host_username: string (replaced by the authenticated username)
+created_at: string
+max_players: number
+private: boolean
+201 - Created, returns a Lobby object
+400 - User is already in a lobby
+401 - Unauthorized
+422 - Validation failed
 
-DELETE /game/removePlayer/{game_id}/{username}
+GET /lobbies/{lobby_id}/
+Get a lobby by id
+Not implemented (501)
 
-POST /votes
-suspect_username: string
-username: string
-send vote status to other players thru lobby connection
-POST /votes
+POST /lobbies/{lobby_id}/join/
+Join a lobby
+Not implemented (501)
+
+POST /lobbies/{lobby_id}/start/
+Start a lobby
+Not implemented (501)
+
+DELETE /lobbies/{lobby_id}/removePlayer/{username}
+Remove a player from a lobby
+Not implemented (501)
+
+POST /lobbies/{lobby_id}/vote
+Vote for a suspect
+suspect_username: string (query parameter)
+Not implemented (501)
+
+GET /lobbies/{lobby_id}/votes
+Not registered

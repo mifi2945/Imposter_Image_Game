@@ -1,16 +1,16 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 
+class LobbyInfo(BaseModel):
+    """The configuration and info about the lobby: data that would be changed or read a low frequency"""
+    name: str
+    host_username: str
+    created_at: str
+    max_players: int
+    private: bool
 
 class Lobby(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-
-    name: str
+    info: LobbyInfo
     code: str
-    user_ids: list[int] = Field(alias="userIds")
+    state: str
+    usernames: list[str]
     round: int
-
-
-class NewLobbyRequestBody(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
-    lobby_name: str = Field(alias="lobbyName")
-

@@ -11,6 +11,7 @@ router = APIRouter(prefix="/{lobby_id}")
     responses={
         401: {"description": "Unauthorized"},
         404: {"description": "Lobby not found"},
+        501: {"description": "Not implemented"},
     },
 )
 
