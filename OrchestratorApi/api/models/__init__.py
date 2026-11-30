@@ -18,8 +18,49 @@ class GameState(str, Enum):
     VOTING = "voting"
 
 
+class Question(BaseModel):
+    id: int
+    category: str
+    question: str
+
+
 class Game(BaseModel):
-    state: GameState = GameState.WAITING_FOR_PLAYERS
+    lobby_id: str
+    round: int
+    state: GameState
+    usernames: list[str]
+    impostor_username: str
+    impostor_question: Question
+    non_impostor_question: Question
+
+
+class RoundQuestions(BaseModel):
+    imposter_question: Question
+    non_impostor_question: Question
+
+
+class LobbyInfo(BaseModel):
+    host_username: str
+
+
+class LobbySnapshot(BaseModel):
+    info: LobbyInfo
+    state: str
+    usernames: list[str]
+    round: int
+
+
+class GameStartResponse(BaseModel):
+    lobby_id: str
+    round: int
+    state: GameState
+    player_count: int
+
+
+class PlayerQuestion(BaseModel):
+    round: int
+    is_impostor: bool
+    question: Question
 
 
 class UploadEvent(BaseModel):

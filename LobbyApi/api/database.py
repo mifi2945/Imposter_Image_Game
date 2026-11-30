@@ -60,6 +60,7 @@ def create_lobby(lobby_info: LobbyInfo) -> tuple[str, Lobby]:
         client.close()
 
     lobby_object = Lobby(
+        lobby_id=lobby_id,
         info=lobby_info,
         code=code,
         state=state,
@@ -94,6 +95,7 @@ def get_lobby(lobby_id: str) -> Lobby | None:
         raise ValueError(f"Lobby {lobby_id} has incomplete data")
 
     return Lobby(
+        lobby_id=lobby_id,
         info=LobbyInfo.model_validate(info),
         code=code,
         state=state,

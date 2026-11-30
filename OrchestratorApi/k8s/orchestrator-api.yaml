@@ -25,6 +25,8 @@ spec:
               value: "http://questions-api.questions.svc.cluster.local"
             - name: ACCOUNTS_API_URL
               value: "http://accounts-api-service.accounts.svc.cluster.local:8000"
+            - name: REDIS_URL
+              value: "redis://redis.orchestrator.svc.cluster.local:6379/0"
           ports:
             - name: http
               containerPort: 8080

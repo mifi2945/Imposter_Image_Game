@@ -10,11 +10,6 @@ class LobbyProxy(ServiceProxy):
         response.raise_for_status()
         return response.json()
 
-    async def start_game(self, game_id: int) -> None:
-        """TODO: Agree on a request contract for Lobby's POST /game/startGame."""
-        raise NotImplementedError("Lobby game-start request contract is not defined")
-
-
 def get_lobby_proxy(request: Request) -> LobbyProxy:
     settings: Settings = request.app.state.settings
     if not settings.lobby_api_url:

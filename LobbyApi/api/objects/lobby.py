@@ -9,6 +9,7 @@ class LobbyInfo(BaseModel):
     private: bool
 
 class Lobby(BaseModel):
+    lobby_id: str
     info: LobbyInfo
     code: str
     state: str

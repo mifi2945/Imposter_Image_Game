@@ -1,11 +1,13 @@
 from contextlib import asynccontextmanager
 
 import httpx
+import redis.asyncio as redis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import Settings, get_settings
 from .routers import game, health, message, votes
+from .store import GameStore
 
 
 @asynccontextmanager
@@ -19,7 +21,12 @@ async def lifespan(app: FastAPI):
         ),
     ) as client:
         app.state.http = client
-        yield
+        redis_client = redis.from_url(settings.redis_url, decode_responses=True)
+        app.state.game_store = GameStore(redis_client)
+        try:
+            yield
+        finally:
+            await redis_client.aclose()
 
 
 def create_app() -> FastAPI:

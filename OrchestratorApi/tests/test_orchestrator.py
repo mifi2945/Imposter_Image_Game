@@ -8,11 +8,16 @@ from fastapi.testclient import TestClient
 
 from api.config import Settings
 from api.main import create_app
+from api.auth import TokenClaims, get_current_user
+from api.models import GameState
 from api.proxies.accounts import AccountsProxy
 from api.proxies.chat import ChatProxy
 from api.proxies.files import FilesProxy, get_files_proxy
 from api.proxies.lobby import LobbyProxy
+from api.proxies.lobby import get_lobby_proxy
 from api.proxies.questions import QuestionsProxy
+from api.proxies.questions import get_questions_proxy
+from api.store import get_game_store
 
 
 IMAGE_KEY = UUID("12345678-1234-1234-1234-123456789abc")
@@ -27,7 +32,6 @@ def test_health_and_existing_route_stubs():
             "/message/image",
             "/message/chat",
             "/game/answer",
-            "/game/startGame/1",
             "/votes",
         ):
             assert client.post(path).status_code == 501
@@ -102,3 +106,78 @@ def test_known_proxy_routes_and_auth_header():
         ("GET", "/public_key"),
     ]
     assert calls[3].headers["authorization"] == "Bearer token"
+
+
+def test_start_assigns_one_impostor_and_only_returns_each_players_question():
+    class FakeLobby:
+        async def get_lobby(self, lobby_id):
+            assert lobby_id == "abcd1234"
+            return {
+                "info": {"host_username": "host"},
+                "state": "starting",
+                "usernames": ["host", "alice", "bob", "charlie"],
+                "round": 0,
+            }
+
+    class FakeQuestions:
+        calls = 0
+
+        async def get_round_question(self, token):
+            assert token == "admin-token"
+            self.calls += 1
+            return {
+                "imposter_question": {"id": 1, "category": "food", "question": "Impostor?"},
+                "non_impostor_question": {"id": 2, "category": "food", "question": "Regular?"},
+            }
+
+    class FakeStore:
+        game = None
+
+        async def get(self, lobby_id):
+            return self.game
+
+        async def create(self, game):
+            if self.game is not None:
+                return False
+            self.game = game
+            return True
+
+    app = create_app()
+    store = FakeStore()
+    questions = FakeQuestions()
+    current_user = {"sub": "host", "role": "user"}
+    app.dependency_overrides[get_current_user] = lambda: TokenClaims(
+        sub=current_user["sub"], exp=9999999999, role=current_user["role"]
+    )
+    app.dependency_overrides[get_lobby_proxy] = FakeLobby
+    app.dependency_overrides[get_questions_proxy] = lambda: questions
+    app.dependency_overrides[get_game_store] = lambda: store
+
+    with TestClient(app) as client:
+        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"}).status_code == 501
+        assert questions.calls == 0
+        current_user["role"] = "admin"
+        response = client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer admin-token"})
+        assert response.status_code == 200
+        assert response.json() == {
+            "lobby_id": "abcd1234",
+            "round": 1,
+            "state": GameState.PENDING_ANSWERS.value,
+            "player_count": 4,
+        }
+        assert store.game.impostor_username in store.game.usernames
+        assert questions.calls == 1
+        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer admin-token"}).json() == response.json()
+        assert questions.calls == 1
+
+        for username in store.game.usernames:
+            current_user["sub"] = username
+            question = client.get("/game/abcd1234/question")
+            assert question.status_code == 200
+            expected_id = 1 if username == store.game.impostor_username else 2
+            assert question.json()["question"]["id"] == expected_id
+            assert question.json()["is_impostor"] == (username == store.game.impostor_username)
+
+        current_user["sub"] = "outsider"
+        assert client.get("/game/abcd1234/question").status_code == 403
+        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer admin-token"}).status_code == 403

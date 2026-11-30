@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     questions_api_url: str | None = None
     accounts_api_url: str | None = None
     chat_api_url: str | None = None
+    redis_url: str = "redis://localhost:6379/0"
     cors_origins: str = ""
 
 
