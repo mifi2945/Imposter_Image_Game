@@ -6,12 +6,16 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from redis.exceptions import RedisError
 
 from ..auth import AuthUser
+from ..game_logic import public_progress, record_answer, reserve_question_pairs
 from ..models import (
+    AnswerSubmission,
     Game,
+    GameProgress,
     GameStartResponse,
     GameState,
     LobbySnapshot,
     PlayerQuestion,
+    Question,
     RoundQuestions,
     UploadEvent,
 )
@@ -95,6 +99,10 @@ async def start_game(
         questions = RoundQuestions.model_validate(
             await questions_proxy.get_round_question(authorization.split(" ", 1)[1])
         )
+        question_inventory = [
+            Question.model_validate(item)
+            for item in await questions_proxy.get_questions(authorization.split(" ", 1)[1])
+        ]
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Questions service failed") from exc
     except httpx.HTTPError as exc:
@@ -109,6 +117,11 @@ async def start_game(
         impostor_username=secrets.choice(usernames),
         impostor_question=questions.imposter_question,
         non_impostor_question=questions.non_impostor_question,
+        used_question_ids=[questions.imposter_question.id, questions.non_impostor_question.id],
+        queued_round_questions=reserve_question_pairs(
+            question_inventory,
+            {questions.imposter_question.id, questions.non_impostor_question.id},
+        ),
     )
     try:
         if not await store.create(game):
@@ -118,6 +131,42 @@ async def start_game(
     except RedisError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Game state unavailable") from exc
     return public_game(game)
+
+
+@router.get("/{lobby_id}/status", response_model=GameProgress)
+async def get_game_status(
+    lobby_id: str,
+    user: AuthUser,
+    store: Annotated[GameStore, Depends(get_game_store)],
+) -> GameProgress:
+    try:
+        game = await store.get(lobby_id)
+    except RedisError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Game state unavailable") from exc
+    if game is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Game not found")
+    if user.sub not in game.usernames:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not a player in this game")
+    return public_progress(game)
+
+
+@router.post("/{lobby_id}/answer", response_model=GameProgress)
+async def submit_answer(
+    lobby_id: str,
+    submission: AnswerSubmission,
+    user: AuthUser,
+    store: Annotated[GameStore, Depends(get_game_store)],
+) -> GameProgress:
+    try:
+        game = await store.update(
+            lobby_id,
+            lambda current: record_answer(current, user.sub, submission.round, submission.image_key),
+        )
+    except RedisError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Game state unavailable") from exc
+    if game is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Game not found")
+    return public_progress(game)
 
 
 @router.get("/{lobby_id}/question", response_model=PlayerQuestion)

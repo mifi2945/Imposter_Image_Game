@@ -10,6 +10,7 @@ from api.config import Settings
 from api.main import create_app
 from api.auth import TokenClaims, get_current_user
 from api.models import GameState
+from api.game_logic import assign_next_round, finish_if_out_of_questions
 from api.proxies.accounts import AccountsProxy
 from api.proxies.chat import ChatProxy
 from api.proxies.files import FilesProxy, get_files_proxy
@@ -81,6 +82,8 @@ def test_known_proxy_routes_and_auth_header():
             return httpx.Response(200, json={"code": "ABCD"})
         if request.url.path == "/questions/round":
             return httpx.Response(200, json={"imposter_question": {"id": 1}})
+        if request.url.path == "/questions/":
+            return httpx.Response(200, json=[])
         return httpx.Response(204)
 
     async def exercise():
@@ -92,6 +95,7 @@ def test_known_proxy_routes_and_auth_header():
             assert await QuestionsProxy(client, "http://questions.local").get_round_question("token") == {
                 "imposter_question": {"id": 1}
             }
+            assert await QuestionsProxy(client, "http://questions.local").get_questions("token") == []
             assert await AccountsProxy(client, "http://accounts.local").get_public_key() == "PUBLIC KEY"
             with pytest.raises(NotImplementedError, match="Chat message endpoint"):
                 await ChatProxy(client, "http://chat.local").send_message(1, "hello")
@@ -103,9 +107,11 @@ def test_known_proxy_routes_and_auth_header():
         ("DELETE", f"/files/{IMAGE_KEY}"),
         ("GET", "/lobbies/42"),
         ("GET", "/questions/round"),
+        ("GET", "/questions/"),
         ("GET", "/public_key"),
     ]
     assert calls[3].headers["authorization"] == "Bearer token"
+    assert calls[4].headers["authorization"] == "Bearer token"
 
 
 def test_start_assigns_one_impostor_and_only_returns_each_players_question():
@@ -130,6 +136,15 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
                 "non_impostor_question": {"id": 2, "category": "food", "question": "Regular?"},
             }
 
+        async def get_questions(self, token):
+            assert token == "admin-token"
+            return [
+                {"id": 1, "category": "food", "question": "Impostor?"},
+                {"id": 2, "category": "food", "question": "Regular?"},
+                {"id": 3, "category": "sports", "question": "Sports impostor?"},
+                {"id": 4, "category": "sports", "question": "Sports regular?"},
+            ]
+
     class FakeStore:
         game = None
 
@@ -141,6 +156,17 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
                 return False
             self.game = game
             return True
+
+        async def update(self, lobby_id, change):
+            self.game = change(self.game)
+            return self.game
+
+        async def advance_round(self, lobby_id):
+            if self.game.queued_round_questions:
+                self.game = assign_next_round(self.game, self.game.queued_round_questions[0])
+            else:
+                self.game = finish_if_out_of_questions(self.game)
+            return self.game
 
     app = create_app()
     store = FakeStore()
@@ -181,3 +207,44 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
         current_user["sub"] = "outsider"
         assert client.get("/game/abcd1234/question").status_code == 403
         assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer admin-token"}).status_code == 403
+
+        for index, username in enumerate(store.game.usernames, start=1):
+            current_user["sub"] = username
+            response = client.post(
+                "/game/abcd1234/answer",
+                json={"round": 1, "image_key": f"00000000-0000-0000-0000-{index:012d}"},
+            )
+            assert response.status_code == 200
+            assert response.json()["num_answers"] == index
+        assert store.game.state == GameState.VOTING
+
+        for username in store.game.usernames:
+            current_user["sub"] = username
+            suspect = next(other for other in store.game.usernames if other != username)
+            response = client.post(
+                "/votes/abcd1234", json={"round": 1, "suspect_username": suspect}
+            )
+            assert response.status_code == 200
+        assert store.game.round == 2
+        assert store.game.state == GameState.PENDING_ANSWERS
+        assert store.game.num_answers == store.game.num_votes == 0
+        assert sorted(store.game.used_question_ids) == [1, 2, 3, 4]
+        assert store.game.queued_round_questions == []
+        status_response = client.get("/game/abcd1234/status")
+        assert status_response.status_code == 200
+        assert status_response.json()["round"] == 2
+
+        for index, username in enumerate(store.game.usernames, start=5):
+            current_user["sub"] = username
+            assert client.post(
+                "/game/abcd1234/answer",
+                json={"round": 2, "image_key": f"00000000-0000-0000-0000-{index:012d}"},
+            ).status_code == 200
+        for username in store.game.usernames:
+            current_user["sub"] = username
+            suspect = next(other for other in store.game.usernames if other != username)
+            assert client.post(
+                "/votes/abcd1234", json={"round": 2, "suspect_username": suspect}
+            ).status_code == 200
+        assert store.game.state == GameState.FINISHED
+        assert store.game.num_votes == len(store.game.usernames)

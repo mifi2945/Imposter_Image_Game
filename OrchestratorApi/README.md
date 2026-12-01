@@ -1,7 +1,7 @@
 # Orchestrator API
 
-FastAPI service for coordinating game starts. `GET /` is a health endpoint; the
-message, upload, answer, and vote handlers remain 501 stubs. `POST /game/upload` accepts
+FastAPI service for coordinating game rounds. `GET /` is a health endpoint; the
+message, legacy upload, answer, and vote handlers remain 501 stubs. `POST /game/upload` accepts
 `image_key`, `user_id`, and `lobby_id` in its JSON body.
 
 From this directory:
@@ -37,11 +37,26 @@ question pair, chooses one impostor, and stores the assignment privately in
 Redis. Players can fetch only their own assignment from authenticated
 `GET /game/{lobby_id}/question`.
 
+Players submit an uploaded image key through authenticated
+`POST /game/{lobby_id}/answer` with `{"round": 1, "image_key": "..."}`.
+Each player counts once per round. When everyone has answered, the game state
+becomes `voting`. Players then call authenticated `POST /votes/{lobby_id}` with
+`{"round": 1, "suspect_username": "..."}`. After all players vote, the
+game briefly enters `assigning_roles` and automatically starts the next round.
+`GET /game/{lobby_id}/status` exposes round, state, player count, and the two
+submission counts without exposing roles or questions. At start, Orchestrator
+reserves disjoint question pairs from the existing Questions list route so
+later rounds never reuse a question. When no pairs remain, the game becomes
+`finished`. Questions added after the game starts are available to future
+games, not this game's reserved queue.
+
 **The normal player start flow is not wired yet.** Questions' existing
 `GET /questions/round` requires an admin JWT. Orchestrator currently forwards
 the caller's JWT to that route, so an admin who is also the lobby host can
 exercise the Orchestrator start endpoint, but a regular host receives 501.
-Lobby does not call Orchestrator or advance its state after the assignment.
+Lobby does not call Orchestrator or mirror later game states yet. The Files
+upload event is also not connected to answer counting: a player must submit
+the returned image key to Orchestrator separately.
 The Orchestrator manifest applies its own Redis StatefulSet; local runs need
 Redis available at `REDIS_URL`. Browser clients need a reachable Orchestrator
 URL and `CORS_ORIGINS` set to the frontend origin.

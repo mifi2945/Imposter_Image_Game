@@ -3,7 +3,7 @@
 from enum import Enum
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Player(BaseModel):
@@ -16,12 +16,18 @@ class GameState(str, Enum):
     ASSIGNING_ROLES = "assigning_roles"
     PENDING_ANSWERS = "pending_answers"
     VOTING = "voting"
+    FINISHED = "finished"
 
 
 class Question(BaseModel):
     id: int
     category: str
     question: str
+
+
+class RoundQuestions(BaseModel):
+    imposter_question: Question
+    non_impostor_question: Question
 
 
 class Game(BaseModel):
@@ -32,11 +38,12 @@ class Game(BaseModel):
     impostor_username: str
     impostor_question: Question
     non_impostor_question: Question
-
-
-class RoundQuestions(BaseModel):
-    imposter_question: Question
-    non_impostor_question: Question
+    num_answers: int = 0
+    num_votes: int = 0
+    answer_image_keys: dict[str, UUID] = Field(default_factory=dict)
+    votes: dict[str, str] = Field(default_factory=dict)
+    used_question_ids: list[int] = Field(default_factory=list)
+    queued_round_questions: list[RoundQuestions] = Field(default_factory=list)
 
 
 class LobbyInfo(BaseModel):
@@ -61,6 +68,25 @@ class PlayerQuestion(BaseModel):
     round: int
     is_impostor: bool
     question: Question
+
+
+class AnswerSubmission(BaseModel):
+    round: int
+    image_key: UUID
+
+
+class VoteSubmission(BaseModel):
+    round: int
+    suspect_username: str
+
+
+class GameProgress(BaseModel):
+    lobby_id: str
+    round: int
+    state: GameState
+    player_count: int
+    num_answers: int
+    num_votes: int
 
 
 class UploadEvent(BaseModel):

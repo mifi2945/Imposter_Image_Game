@@ -14,6 +14,15 @@ class QuestionsProxy(ServiceProxy):
         response.raise_for_status()
         return response.json()
 
+    async def get_questions(self, access_token: str) -> list[dict]:
+        """Read the existing question inventory to reserve future rounds."""
+        response = await self.client.get(
+            f"{self.base_url}/questions/",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        response.raise_for_status()
+        return response.json()
+
 
 def get_questions_proxy(request: Request) -> QuestionsProxy:
     settings: Settings = request.app.state.settings
