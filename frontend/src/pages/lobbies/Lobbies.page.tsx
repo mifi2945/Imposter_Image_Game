@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { Alert, Container, Stack, Text, Title } from "@mantine/core";
+import { LobbyCard } from "~/components/LobbyCard/LobbyCard";
 import { useActions, useAppSelector } from "~/hooks";
 import { lobbySlice } from "~/redux";
-import { LobbyCard } from "~/components/LobbyCard/LobbyCard";
 
 export function LobbiesPage() {
     const { getLobbies } = useActions(lobbySlice.actions);
@@ -34,7 +34,7 @@ export function LobbiesPage() {
 
                 <Stack gap="md">
                     {lobbies.map((lobby) => (
-                        <LobbyCard key={lobby.code} lobby={lobby} />
+                        <LobbyCard key={lobby.lobby_id} lobby={lobby} />
                     ))}
                 </Stack>
             </Stack>

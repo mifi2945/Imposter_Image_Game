@@ -1,226 +1,298 @@
+import { useEffect, useState } from "react";
+import { jwtDecode } from "jwt-decode";
+import { useDispatch } from "react-redux";
+import { useParams } from "react-router-dom";
 import {
+    Alert,
     Badge,
     Button,
     Card,
     Container,
-    Grid,
     Group,
-    Paper,
+    Select,
     Stack,
     Text,
-    TextInput,
     Title,
 } from "@mantine/core";
-import { useActions, useAppSelector } from "~/hooks";
-import { gameSlice, type GamePhase } from "~/redux";
+import { lobbyHub } from "~/api";
+import { useAppSelector } from "~/hooks";
+import { AccountRole, type Lobby } from "~/models";
+import { gameSlice, type Dispatch } from "~/redux";
 
-const phaseLabels: Record<GamePhase, string> = {
-    waiting: "Waiting for players",
-    starting: "Starting",
-    question: "Question",
-    answering: "Answering",
-    discussion: "Discussion",
-    voting: "Voting",
-    reveal: "Round results",
-    finished: "Game over",
-};
+function tokenHasAdminRole(token: string) {
+    try {
+        return jwtDecode<{ role?: string }>(token).role === "admin";
+    } catch {
+        return false;
+    }
+}
 
 export function GamePage() {
+    const { lobbyId = "" } = useParams();
     const game = useAppSelector((state) => state.game);
-    const currentLobby = useAppSelector((state) => state.lobby.currentLobby);
-    const { nextPhase } = useActions(gameSlice.actions);
-    const hasRound = game.currentRound > 0;
-    const isDiscussion = game.phase === "discussion";
-    const isReveal = game.phase === "reveal";
+    const auth = useAppSelector((state) => state.auth);
+    const dispatch = useDispatch<Dispatch>();
+    const [lobby, setLobby] = useState<Lobby | null>(null);
+    const [lobbyError, setLobbyError] = useState<string>();
+    const [suspectUsername, setSuspectUsername] = useState<string | null>(null);
+    const [submittedVoteRound, setSubmittedVoteRound] = useState<number | null>(null);
+
+    useEffect(() => {
+        dispatch(gameSlice.actions.reset());
+    }, [dispatch, lobbyId]);
+
+    useEffect(() => {
+        let isActive = true;
+        let isRefreshing = false;
+
+        const refresh = async () => {
+            if (isRefreshing) {
+                return;
+            }
+            isRefreshing = true;
+            let currentLobby: Lobby;
+            try {
+                currentLobby = await lobbyHub.getLobby(lobbyId);
+            } catch (error) {
+                if (isActive) {
+                    setLobbyError(error instanceof Error ? error.message : "Unable to load lobby.");
+                }
+                isRefreshing = false;
+                return;
+            }
+
+            if (!isActive) {
+                return;
+            }
+            setLobby(currentLobby);
+            setLobbyError(undefined);
+
+            if (currentLobby.state === "starting") {
+                const statusAction = await dispatch(gameSlice.actions.getGameStatus(lobbyId));
+                if (
+                    isActive &&
+                    gameSlice.actions.getGameStatus.fulfilled.match(statusAction) &&
+                    statusAction.payload.state === "pending_answers" &&
+                    game.question?.round !== statusAction.payload.round
+                ) {
+                    await dispatch(gameSlice.actions.getPlayerQuestion(lobbyId));
+                }
+            }
+            isRefreshing = false;
+        };
+
+        void refresh();
+        const intervalId = window.setInterval(() => void refresh(), 2500);
+        return () => {
+            isActive = false;
+            window.clearInterval(intervalId);
+        };
+    }, [dispatch, game.question?.round, lobbyId]);
+
+    useEffect(() => {
+        setSuspectUsername(null);
+        setSubmittedVoteRound(null);
+    }, [game.progress?.round]);
+
+    const progress = game.progress;
+    const currentRound = progress?.round ?? lobby?.round ?? 0;
+    const isHost = lobby?.info.host_username.toLowerCase() === auth.account.username.toLowerCase();
+    const canStart =
+        isHost && (auth.account.role === AccountRole.Admin || tokenHasAdminRole(auth.accessToken));
+    const phaseLabel = progress
+        ? {
+              assigning_roles: "Preparing round",
+              finished: "Game over",
+              pending_answers: "Answer submissions",
+              voting: "Voting",
+              waiting_for_players: "Waiting for players",
+          }[progress.state]
+        : lobby?.state === "starting"
+          ? "Starting"
+          : "Waiting for players";
+
+    const submitVote = async () => {
+        if (!progress || !suspectUsername) {
+            return;
+        }
+        const result = await dispatch(
+            gameSlice.actions.submitGameVote({
+                lobbyId,
+                round: progress.round,
+                suspectUsername,
+            }),
+        );
+        if (gameSlice.actions.submitGameVote.fulfilled.match(result)) {
+            setSubmittedVoteRound(progress.round);
+        }
+    };
+
+    const startGame = async () => {
+        if (lobby) {
+            await dispatch(gameSlice.actions.startGame({ lobbyId, lobbyState: lobby.state }));
+        }
+    };
 
     return (
-        <Container component="main" size="xl" py="xl">
-            <Grid gap="xl" align="start">
-                <Grid.Col span={{ base: 12, md: 8 }}>
-                    <Stack gap="xl">
-                        {currentLobby && (
-                            <Paper withBorder radius="md" p="md">
-                                <Group justify="space-between" align="flex-start">
-                                    <div>
-                                        <Text size="sm" c="dimmed">
-                                            Current lobby
-                                        </Text>
-                                        <Title order={3}>{currentLobby.name}</Title>
-                                    </div>
-                                    <Badge size="lg" variant="light">
-                                        Code: {currentLobby.code}
-                                    </Badge>
-                                </Group>
-                            </Paper>
-                        )}
-                        <Group justify="space-between" align="flex-start">
-                            <div>
-                                <Title order={1}>Game</Title>
-                                {hasRound && (
-                                    <Text c="dimmed" mt="xs">
-                                        Round {game.currentRound} of {game.totalRounds}
-                                    </Text>
-                                )}
-                            </div>
-                            <Badge size="lg" variant="light">
-                                {phaseLabels[game.phase]}
-                            </Badge>
-                        </Group>
-
-                        {game.phase === "waiting" && (
-                            <Text c="dimmed">Waiting for enough players to start the game.</Text>
-                        )}
-                        {game.phase === "starting" && <Text>The game is starting.</Text>}
-
-                        {(game.phase === "question" || game.phase === "answering") && (
-                            <Card withBorder radius="md" padding="lg">
-                                <Stack gap="sm">
-                                    <Title order={2}>Your question</Title>
-                                    {game.currentQuestion ? (
-                                        <>
-                                            <Text size="sm" c="dimmed">
-                                                {game.currentQuestion.category}
-                                            </Text>
-                                            <Text>{game.currentQuestion.question}</Text>
-                                        </>
-                                    ) : (
-                                        <Text c="dimmed">
-                                            The question has not been shared yet.
-                                        </Text>
-                                    )}
-                                    {game.phase === "answering" && (
-                                        <Text c="dimmed">Players are entering their answers.</Text>
-                                    )}
-                                </Stack>
-                            </Card>
-                        )}
-
-                        {game.phase === "voting" && (
-                            <Text c="dimmed">
-                                {game.players.filter((player) => player.hasVoted).length} of{" "}
-                                {game.players.length} players have voted.
+        <Container component="main" size="md" py="xl">
+            <Stack gap="lg">
+                {lobby && (
+                    <Group justify="space-between" align="flex-start">
+                        <div>
+                            <Text size="sm" c="dimmed">
+                                Current lobby
                             </Text>
-                        )}
+                            <Title order={2}>{lobby.info.name}</Title>
+                        </div>
+                        <Badge size="lg" variant="light">
+                            Code: {lobby.code}
+                        </Badge>
+                    </Group>
+                )}
 
-                        {(isDiscussion || isReveal) && (
+                <Group justify="space-between" align="center">
+                    <div>
+                        <Title order={1}>Game</Title>
+                        {currentRound > 0 && <Text c="dimmed">Round {currentRound}</Text>}
+                    </div>
+                    <Badge size="lg" variant="light">
+                        {phaseLabel}
+                    </Badge>
+                </Group>
+
+                {lobbyError && (
+                    <Alert color="red" title="Unable to load lobby">
+                        {lobbyError}
+                    </Alert>
+                )}
+                {game.errorMessage && (
+                    <Alert color="red" title="Game request failed">
+                        {game.errorMessage}
+                    </Alert>
+                )}
+
+                {!progress &&
+                    (lobby?.state === "waiting_for_players" || lobby?.state === "starting") && (
+                        <Card withBorder radius="md" padding="lg">
                             <Stack gap="sm">
-                                <Title order={2}>Answers</Title>
-                                {game.answers.length > 0 ? (
-                                    game.answers.map((answer, index) => (
-                                        <Card
-                                            key={`${answer.username}-${index}`}
-                                            withBorder
-                                            radius="md"
-                                        >
-                                            <Group justify="space-between" align="flex-start">
-                                                <Text>{answer.answer}</Text>
-                                                <Text size="sm" c="dimmed">
-                                                    {answer.username}
-                                                </Text>
-                                            </Group>
-                                        </Card>
-                                    ))
-                                ) : (
-                                    <Text c="dimmed">No answers are available yet.</Text>
-                                )}
-                            </Stack>
-                        )}
-
-                        {isReveal && (
-                            <Stack gap="sm">
-                                <Title order={2}>Round results</Title>
-                                {game.impostorUsername && (
-                                    <Text>
-                                        Impostor: <strong>{game.impostorUsername}</strong>
-                                    </Text>
-                                )}
-                                {game.voteTallies.map((tally) => (
-                                    <Text key={tally.username}>
-                                        {tally.username}: {tally.votes} votes
-                                    </Text>
-                                ))}
-                            </Stack>
-                        )}
-
-                        {game.phase === "finished" && (
-                            <Stack gap="xs">
-                                <Title order={2}>Winners</Title>
-                                {game.winners.length > 0 ? (
-                                    <Text>{game.winners.join(", ")}</Text>
-                                ) : (
-                                    <Text c="dimmed">No winner has been reported.</Text>
-                                )}
-                            </Stack>
-                        )}
-
-                        <Stack gap="sm">
-                            <Title order={2}>Players</Title>
-                            {game.players.length > 0 ? (
-                                game.players.map((player) => (
-                                    <Card key={player.username} withBorder radius="md" padding="sm">
-                                        <Group justify="space-between">
-                                            <Text>{player.username}</Text>
-                                            <Group gap="md">
-                                                <Text size="sm" c="dimmed">
-                                                    {player.score} points
-                                                </Text>
-                                                {(game.phase === "question" ||
-                                                    game.phase === "answering") && (
-                                                    <Text size="sm" c="dimmed">
-                                                        {player.hasAnswered
-                                                            ? "Answered"
-                                                            : "Waiting to answer"}
-                                                    </Text>
-                                                )}
-                                            </Group>
-                                        </Group>
-                                    </Card>
-                                ))
-                            ) : (
-                                <Text c="dimmed">No players are in the game yet.</Text>
-                            )}
-                        </Stack>
-                    </Stack>
-                </Grid.Col>
-                <Grid.Col span={{ base: 12, md: 4 }}>
-                    <Stack gap="md">
-                        <Paper withBorder radius="md" p="md" style={{ minHeight: 420 }}>
-                            <Stack h={388} justify="space-between">
-                                <div>
-                                    <Title order={2}>Chat</Title>
-                                    <Text c="dimmed" size="sm" mt="xs">
-                                        Messages will appear here when live chat is connected.
-                                    </Text>
-                                </div>
-                                <Group align="flex-end" wrap="nowrap">
-                                    <TextInput
-                                        aria-label="Chat message"
-                                        placeholder="Chat is not connected yet"
-                                        disabled
-                                        style={{ flex: 1 }}
-                                    />
-                                    <Button disabled>Send</Button>
-                                </Group>
-                            </Stack>
-                        </Paper>
-                        {/* Temporary developer control: remove this card when phase stepping is no longer needed. */}
-                        <Card withBorder radius="md" padding="md">
-                            <Stack gap="sm">
-                                <Title order={3}>Admin controls</Title>
-                                <Text size="sm" c="dimmed">
-                                    Current phase: {phaseLabels[game.phase]}
+                                <Text c="dimmed">
+                                    {lobby.usernames.length} players are in this lobby.
                                 </Text>
-                                <Button
-                                    onClick={() => nextPhase()}
-                                    disabled={game.phase === "finished"}
-                                >
-                                    Next phase
-                                </Button>
+                                {canStart && (
+                                    <Button
+                                        onClick={() => void startGame()}
+                                        loading={game.isStarting}
+                                    >
+                                        {lobby.state === "starting"
+                                            ? "Retry game start"
+                                            : "Start game"}
+                                    </Button>
+                                )}
+                                {isHost && !canStart && (
+                                    <Alert color="yellow" title="Game start unavailable">
+                                        The current game-start API requires the lobby host to have
+                                        an admin account.
+                                    </Alert>
+                                )}
                             </Stack>
                         </Card>
+                    )}
+
+                {lobby?.state === "starting" && !progress && !canStart && (
+                    <Text c="dimmed">Waiting for the game service to initialize.</Text>
+                )}
+
+                {progress?.state === "pending_answers" && (
+                    <Card withBorder radius="md" padding="lg">
+                        <Stack gap="sm">
+                            <Title order={2}>Your question</Title>
+                            {game.question ? (
+                                <>
+                                    <Text size="sm" c="dimmed">
+                                        {game.question.question.category}
+                                    </Text>
+                                    <Text>{game.question.question.question}</Text>
+                                </>
+                            ) : (
+                                <Text c="dimmed">Loading your private question...</Text>
+                            )}
+                            <Text c="dimmed">
+                                {progress.num_answers} of {progress.player_count} players have
+                                submitted an answer.
+                            </Text>
+                            <Text size="sm" c="dimmed">
+                                Image answer submission is not connected yet.
+                            </Text>
+                        </Stack>
+                    </Card>
+                )}
+
+                {progress?.state === "assigning_roles" && (
+                    <Text c="dimmed">The next round is being prepared.</Text>
+                )}
+
+                {progress?.state === "voting" && (
+                    <Card withBorder radius="md" padding="lg">
+                        <Stack gap="sm">
+                            <Title order={2}>Vote for the impostor</Title>
+                            <Text c="dimmed">
+                                {progress.num_votes} of {progress.player_count} votes submitted.
+                            </Text>
+                            <Select
+                                label="Suspect"
+                                placeholder="Choose a player"
+                                data={
+                                    lobby?.usernames
+                                        .filter(
+                                            (username) =>
+                                                username.toLowerCase() !==
+                                                auth.account.username.toLowerCase(),
+                                        )
+                                        .map((username) => ({
+                                            value: username,
+                                            label: username,
+                                        })) ?? []
+                                }
+                                value={suspectUsername}
+                                onChange={setSuspectUsername}
+                            />
+                            <Button
+                                onClick={() => void submitVote()}
+                                disabled={!suspectUsername}
+                                loading={game.isVoting}
+                            >
+                                {submittedVoteRound === progress.round
+                                    ? "Update vote"
+                                    : "Submit vote"}
+                            </Button>
+                        </Stack>
+                    </Card>
+                )}
+
+                {progress?.state === "finished" && (
+                    <Alert title="Game finished">
+                        Final scores and winners are not available from the game service yet.
+                    </Alert>
+                )}
+
+                {lobby && (
+                    <Stack gap="sm">
+                        <Title order={2}>Players</Title>
+                        {lobby.usernames.map((username) => (
+                            <Card key={username} withBorder radius="md" padding="sm">
+                                <Group justify="space-between">
+                                    <Text>{username}</Text>
+                                    {progress && (
+                                        <Text size="sm" c="dimmed">
+                                            In game
+                                        </Text>
+                                    )}
+                                </Group>
+                            </Card>
+                        ))}
                     </Stack>
-                </Grid.Col>
-            </Grid>
+                )}
+            </Stack>
         </Container>
     );
 }
