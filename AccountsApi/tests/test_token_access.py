@@ -25,7 +25,7 @@ def test_verify_access_token_returns_claims_for_valid_token():
     token = Token.create_access_token("alice", "user")
 
     assert Token.verify_access_token(token) == jwt.decode(
-        token, Token.get_public_key(), algorithms=[ALG]
+        token, Token.get_public_key()["key"], algorithms=[ALG]
     )
 
 

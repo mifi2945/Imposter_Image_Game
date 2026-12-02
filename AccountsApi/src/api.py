@@ -5,7 +5,7 @@ from google.cloud import firestore
 import os
 import datetime
 
-from .type import Account, AccountStat, AccountDB, Role
+from .type import *
 from .pw_access import hash_password, verify_password
 from .token_access import Token
 
@@ -77,6 +77,56 @@ async def sign_in(account: Account):
 @app.get("/public_key")
 async def get_public_key():
     return Token.get_public_key()
+
+
+@app.get("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+    claims = Token.verify_access_token(credentials.credentials)
+    if claims is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Access token invalid or expired"
+        )
+    
+    jwt = JWT(**claims)
+    doc = await db.collection("users").document(jwt.sub).get()
+    if not doc.exists:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Subject does not exist"
+        )
+
+    # set refresh token and exp date to none and now, respectively
+    update = {"refresh_token": "",
+              "expires": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+    await db.collection("users").document(jwt.sub).update(update)
+
+    return
+    
+
+@app.post("/refresh", status_code=status.HTTP_201_CREATED)
+async def refresh(body: RefreshBody):
+    username = body.username
+    refresh_token = body.refresh_token
+
+    doc = await db.collection("users").document(username).get()
+    if not doc.exists:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Subject does not exist"
+        )
+    
+    expires: datetime.datetime = doc.get("expires")
+    token = doc.get("refresh_token")
+    if len(token) <= 0 or token != Token.hash_token(refresh_token) or datetime.datetime.fromisoformat(expires) <= datetime.datetime.now(datetime.timezone.utc):
+        # the refresh token is wrong or expired
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid or expired refresh token"
+        )
+
+    return {"access_token": Token.create_access_token(username, doc.get("role"))}
+
 
 @app.get("/health")
 async def health_check():
