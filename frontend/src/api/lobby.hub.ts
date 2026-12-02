@@ -1,11 +1,8 @@
 import { executeRequest, send } from "./hub";
 import { getServiceUrls } from "./service-urls";
-import { Lobby } from "~/models";
+import { Lobby, LobbyInfo } from "~/models";
 
-export interface NewLobbyRequestBody {
-    creatorUserId: number;
-    lobbyName: string;
-}
+export type NewLobbyRequestBody = LobbyInfo;
 
 export async function getLobbies() {
     return send<Lobby[]>({

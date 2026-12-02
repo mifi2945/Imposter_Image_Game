@@ -1,12 +1,32 @@
-import { useEffect } from "react";
-import { Alert, Container, Stack, Text, Title } from "@mantine/core";
+import { useEffect, useState, type SubmitEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+    Alert,
+    Button,
+    Card,
+    Container,
+    NumberInput,
+    Stack,
+    Switch,
+    Text,
+    TextInput,
+    Title,
+} from "@mantine/core";
+import { lobbyHub } from "~/api";
 import { LobbyCard } from "~/components/LobbyCard/LobbyCard";
 import { useActions, useAppSelector } from "~/hooks";
 import { lobbySlice } from "~/redux";
 
 export function LobbiesPage() {
+    const navigate = useNavigate();
     const { getLobbies } = useActions(lobbySlice.actions);
+    const { accessToken, account } = useAppSelector((state) => state.auth);
     const { errorMessage, isLoading, lobbies } = useAppSelector((state) => state.lobby);
+    const [lobbyName, setLobbyName] = useState("");
+    const [maxPlayers, setMaxPlayers] = useState<number | string>(4);
+    const [isPrivate, setIsPrivate] = useState(false);
+    const [isCreating, setIsCreating] = useState(false);
+    const [createError, setCreateError] = useState<string>();
 
     useEffect(() => {
         getLobbies();
@@ -15,10 +35,80 @@ export function LobbiesPage() {
         return () => window.clearInterval(intervalId);
     }, [getLobbies]);
 
+    const createLobby = async (event: SubmitEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const playerLimit = Number(maxPlayers);
+        if (!lobbyName.trim() || !Number.isInteger(playerLimit) || playerLimit < 2) {
+            setCreateError("Enter a lobby name and a whole-number player limit of at least 2.");
+            return;
+        }
+
+        setIsCreating(true);
+        setCreateError(undefined);
+        try {
+            const lobby = await lobbyHub.createLobby({
+                name: lobbyName.trim(),
+                host_username: account.username,
+                created_at: new Date().toISOString(),
+                max_players: playerLimit,
+                private: isPrivate,
+            });
+            void navigate(`/game/${encodeURIComponent(lobby.lobby_id)}`);
+        } catch (error) {
+            setCreateError(error instanceof Error ? error.message : "Unable to create lobby.");
+        } finally {
+            setIsCreating(false);
+        }
+    };
+
     return (
         <Container component="main" size="md" py="xl">
             <Stack gap="lg">
                 <Title order={1}>Lobbies</Title>
+
+                <Card withBorder radius="md" padding="lg">
+                    <form onSubmit={(event) => void createLobby(event)}>
+                        <Stack gap="sm">
+                            <Title order={2}>Create a lobby</Title>
+                            <TextInput
+                                label="Lobby name"
+                                placeholder="Friday Game Night"
+                                value={lobbyName}
+                                onChange={(event) => setLobbyName(event.currentTarget.value)}
+                                required
+                                maxLength={80}
+                            />
+                            <NumberInput
+                                label="Player limit"
+                                description="Includes you as the host."
+                                min={2}
+                                step={1}
+                                value={maxPlayers}
+                                onChange={setMaxPlayers}
+                                allowDecimal={false}
+                                allowNegative={false}
+                            />
+                            <Switch
+                                label="Private lobby"
+                                checked={isPrivate}
+                                onChange={(event) => setIsPrivate(event.currentTarget.checked)}
+                            />
+                            {!accessToken && (
+                                <Text size="sm" c="dimmed">
+                                    Sign in to create a lobby.
+                                </Text>
+                            )}
+                            {createError && <Alert color="red">{createError}</Alert>}
+                            <Button
+                                type="submit"
+                                loading={isCreating}
+                                disabled={!accessToken || !account.username}
+                            >
+                                Create lobby
+                            </Button>
+                        </Stack>
+                    </form>
+                </Card>
 
                 {errorMessage && (
                     <Alert color="red" title="Unable to load lobbies">
