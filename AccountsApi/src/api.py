@@ -262,6 +262,26 @@ async def create_service_account(account: ServiceAccount):
     
     return {"access_token": token}
 
+@app.post("/sign_in_service_account", status_code=status.HTTP_200_OK)
+async def sign_in_service_account(account: ServiceAccount):
+    name = account.name
+    pw = account.password
+    doc = db.collection(SERVICE_COLLECTION).document(name)
+
+    service_account = await doc.get()
+
+    # service account does not exist / wrong password
+    if not service_account.exists or not verify_password(pw, service_account.get("password")):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Wrong name or password"
+        )
+
+    exp = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
+    token = Token.create_access_token(name, Role.SERVICE, exp)
+    
+    return {"access_token": token}
+
 @app.get("/health")
 async def health_check():
     return "I'm alive"
