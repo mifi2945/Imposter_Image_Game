@@ -5,6 +5,7 @@ import datetime
 class Role(str, Enum):
     USER = "user"
     ADMIN = "admin"
+    SERVICE = "service"
 
 class Account(BaseModel):
     username: str = Field(min_length=3, max_length=111, pattern=r'^\w+$')
@@ -29,3 +30,8 @@ class JWT(BaseModel):
     sub: str
     exp: datetime.datetime
     role: Role
+
+
+class ServiceAccount(BaseModel):
+    name: str
+    password: str = Field(min_length=5, max_length=111, pattern=r'^[\w!?$-]+$')

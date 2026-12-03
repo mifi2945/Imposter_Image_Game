@@ -22,11 +22,11 @@ class Token:
 
 
     @staticmethod
-    def create_access_token(user: str, role: str)->str:
+    def create_access_token(user: str, role: str, exp: datetime.datetime | None = None)->str:
         now = datetime.datetime.now(datetime.timezone.utc)
         claims = {
             "sub": user,
-            "exp": now + datetime.timedelta(minutes=15),
+            "exp": exp if exp else (now + datetime.timedelta(minutes=15)),
             "role": role
         }
         return jwt.encode(claims, PRIVATE_KEY, algorithm=ALG)

@@ -2,6 +2,7 @@ from fastapi import FastAPI, HTTPException, Request, Response, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from google.cloud import firestore
+import google.cloud.exceptions
 import os
 import datetime
 
@@ -26,6 +27,7 @@ db = firestore.AsyncClient(project=os.environ.get("PROJECT", "impostor-image-gam
 
 LOCALHOST_IPS = {"127.0.0.1", "::1"}
 DB_COLLECTION = "users"
+SERVICE_COLLECTION = "service_accounts"
 
 def verify_localhost(request: Request):
     client_host = request.client.host if request.client else None
@@ -33,6 +35,14 @@ def verify_localhost(request: Request):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access restricted to localhost"
+        )
+
+def verify_service_account(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+    claims = Token.verify_access_token(credentials.credentials)
+    if claims is None or claims.get("role") != Role.SERVICE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Service account endpoint"
         )
 
 @app.post("/sign_up", status_code=status.HTTP_201_CREATED)
@@ -55,7 +65,13 @@ async def sign_up(account: Account):
         refresh_token=tokens['hash_refresh_token'],
         expires=(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat()
     ).model_dump()
-    await db.collection(DB_COLLECTION).document(user).set(doc)
+    try:
+        await db.collection(DB_COLLECTION).document(user).create(doc)
+    except google.cloud.exceptions.Conflict as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username already exists"
+        )
 
     return {"access_token": tokens["access_token"],
             "refresh_token": tokens["raw_refresh_token"]}
@@ -115,7 +131,7 @@ async def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer_sche
     return
     
 
-@app.post("/refresh", status_code=status.HTTP_201_CREATED)
+@app.post("/refresh", status_code=status.HTTP_200_OK)
 async def refresh(body: RefreshBody):
     username = body.username
     refresh_token = body.refresh_token
@@ -180,25 +196,71 @@ async def sign_up_admin(account: Account):
         refresh_token=tokens['hash_refresh_token'],
         expires=(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat()
     ).model_dump()
-    await db.collection(DB_COLLECTION).document(user).set(doc)
 
+    try:
+        await db.collection(DB_COLLECTION).document(user).create(doc)
+    except google.cloud.exceptions.Conflict as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username already exists"
+        )
+    
     return {"access_token": tokens["access_token"],
             "refresh_token": tokens["raw_refresh_token"]}
 
-@app.get("/stats")
-async def get_stats(n: int | None = None, credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
-    claims = Token.verify_access_token(credentials.credentials)
-    if claims is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Access token invalid or expired"
-        )
-    
+@app.get("/stats", dependencies=[Depends(verify_service_account)])
+async def get_stats(n: int | None = None):
     users = db.collection(DB_COLLECTION).select(["points"]).order_by("points", firestore.Query.DESCENDING)
     if n is not None:
+        if n <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="n has to be greater than 0"
+            )
         users = users.limit(n)
 
     return [AccountStat(username=user.id, points=user.get("points")) async for user in users.stream()]
+
+@app.patch("/stats", dependencies=[Depends(verify_service_account)], status_code=status.HTTP_200_OK)
+async def set_stats(account: AccountStat):
+    user = account.username
+
+    doc = db.collection(DB_COLLECTION).document(user)
+
+    # user does not exist
+    if not (await doc.get([])).exists:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User does not exist"
+        )
+
+    await doc.update({"points": account.points})
+    new_points = (await doc.get(["points"])).get("points")
+    return {"points": new_points}
+
+
+@app.post("/create_service_account", dependencies=[Depends(verify_localhost)], status_code=status.HTTP_201_CREATED)
+async def create_service_account(account: ServiceAccount):
+    name = account.name
+    doc = await db.collection(SERVICE_COLLECTION).document(name).get()
+    if doc.exists:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Service account already exists"
+        )
+    exp = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
+    token = Token.create_access_token(name, Role.SERVICE, exp)
+    try:
+        await db.collection(SERVICE_COLLECTION).document(name).create({
+            "password": hash_password(account.password)
+            })
+    except google.cloud.exceptions.Conflict as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Service account already exists"
+        )
+    
+    return {"access_token": token}
 
 @app.get("/health")
 async def health_check():
