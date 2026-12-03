@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { jwtDecode } from "jwt-decode";
 import { useDispatch } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
@@ -8,9 +8,9 @@ import {
     Button,
     Card,
     Container,
-    FileInput,
     Group,
     Image,
+    Paper,
     Select,
     Stack,
     Text,
@@ -30,6 +30,16 @@ function tokenHasAdminRole(token: string) {
     }
 }
 
+function getAnswerFileError(file: File) {
+    if (file.size > 10 * 1024 * 1024) {
+        return "Images must be 10 MiB or smaller.";
+    }
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+        return "Choose a PNG, JPEG, or WebP image.";
+    }
+    return undefined;
+}
+
 export function GamePage() {
     const { lobbyId = "" } = useParams();
     const navigate = useNavigate();
@@ -41,7 +51,9 @@ export function GamePage() {
     const [suspectUsername, setSuspectUsername] = useState<string | null>(null);
     const [submittedVoteRound, setSubmittedVoteRound] = useState<number | null>(null);
     const [answerFile, setAnswerFile] = useState<File | null>(null);
+    const answerFileInputRef = useRef<HTMLInputElement>(null);
     const [answerPreviewUrl, setAnswerPreviewUrl] = useState<string | null>(null);
+    const [isAnswerDropActive, setIsAnswerDropActive] = useState(false);
     const [isUploadingAnswer, setIsUploadingAnswer] = useState(false);
     const [answerError, setAnswerError] = useState<string>();
     const [submittedAnswerRound, setSubmittedAnswerRound] = useState<number | null>(null);
@@ -123,6 +135,7 @@ export function GamePage() {
     }, [answerFile]);
 
     const progress = game.progress;
+    const isAnswerDisabled = isUploadingAnswer || submittedAnswerRound === progress?.round;
     const currentRound = progress?.round ?? lobby?.round ?? 0;
     const isHost = lobby?.info.host_username.toLowerCase() === auth.account.username.toLowerCase();
     const canStart =
@@ -177,13 +190,58 @@ export function GamePage() {
     };
 
     const selectAnswerFile = (file: File | null) => {
-        setAnswerError(undefined);
-        if (file && file.size > 10 * 1024 * 1024) {
+        const error = file ? getAnswerFileError(file) : undefined;
+        setAnswerError(error);
+        if (error) {
             setAnswerFile(null);
-            setAnswerError("Images must be 10 MiB or smaller.");
             return;
         }
         setAnswerFile(file);
+    };
+
+    useEffect(() => {
+        if (
+            progress?.state !== "pending_answers" ||
+            !game.question ||
+            isUploadingAnswer ||
+            submittedAnswerRound === progress.round
+        ) {
+            return;
+        }
+
+        const handlePaste = (event: ClipboardEvent) => {
+            const imageItem = Array.from(event.clipboardData?.items ?? []).find(
+                (item) => item.kind === "file" && item.type.startsWith("image/"),
+            );
+            const file = imageItem?.getAsFile();
+            if (!file) {
+                return;
+            }
+
+            event.preventDefault();
+            selectAnswerFile(file);
+        };
+
+        window.addEventListener("paste", handlePaste);
+        return () => window.removeEventListener("paste", handlePaste);
+    }, [game.question, isUploadingAnswer, progress?.round, progress?.state, submittedAnswerRound]);
+
+    const handleAnswerDrop = (event: DragEvent<HTMLDivElement>) => {
+        event.preventDefault();
+        setIsAnswerDropActive(false);
+        if (isUploadingAnswer || submittedAnswerRound === progress?.round) {
+            return;
+        }
+        const file = event.dataTransfer.files.item(0);
+        if (file) {
+            selectAnswerFile(file);
+        }
+    };
+
+    const handleAnswerDragLeave = (event: DragEvent<HTMLDivElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setIsAnswerDropActive(false);
+        }
     };
 
     const startGame = async () => {
@@ -320,19 +378,87 @@ export function GamePage() {
                             </Text>
                             {game.question && (
                                 <>
-                                    <FileInput
-                                        label="Your image answer"
-                                        description="PNG, JPEG, or WebP. Maximum 10 MiB."
-                                        placeholder="Choose an image"
-                                        accept="image/png,image/jpeg,image/webp"
-                                        value={answerFile}
-                                        onChange={selectAnswerFile}
-                                        clearable
-                                        disabled={
-                                            isUploadingAnswer ||
-                                            submittedAnswerRound === progress.round
+                                    <Paper
+                                        withBorder
+                                        p="md"
+                                        radius="md"
+                                        role="button"
+                                        tabIndex={isAnswerDisabled ? -1 : 0}
+                                        aria-disabled={isAnswerDisabled}
+                                        aria-label={
+                                            answerFile
+                                                ? "Replace answer image"
+                                                : "Choose answer image"
                                         }
+                                        onClick={() => {
+                                            if (!isAnswerDisabled) {
+                                                answerFileInputRef.current?.click();
+                                            }
+                                        }}
+                                        onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+                                            if (event.key === "Enter" || event.key === " ") {
+                                                event.preventDefault();
+                                                if (!isAnswerDisabled) {
+                                                    answerFileInputRef.current?.click();
+                                                }
+                                            }
+                                        }}
+                                        onDragOver={(event) => {
+                                            if (!isAnswerDisabled) {
+                                                event.preventDefault();
+                                                setIsAnswerDropActive(true);
+                                            }
+                                        }}
+                                        onDragLeave={handleAnswerDragLeave}
+                                        onDrop={handleAnswerDrop}
+                                        style={{
+                                            borderStyle: "dashed",
+                                            borderColor: isAnswerDropActive
+                                                ? "var(--mantine-color-blue-6)"
+                                                : undefined,
+                                            backgroundColor: isAnswerDropActive
+                                                ? "var(--mantine-color-blue-light)"
+                                                : undefined,
+                                            width: "100%",
+                                            textAlign: "center",
+                                            cursor: isAnswerDisabled ? "not-allowed" : "pointer",
+                                        }}
+                                    >
+                                        <Text ta="center">
+                                            {isAnswerDropActive
+                                                ? "Drop image to attach"
+                                                : "Click, drag, or paste an image here"}
+                                        </Text>
+                                    </Paper>
+                                    <input
+                                        ref={answerFileInputRef}
+                                        type="file"
+                                        accept="image/png,image/jpeg,image/webp"
+                                        hidden
+                                        tabIndex={-1}
+                                        aria-hidden="true"
+                                        onChange={(event) => {
+                                            selectAnswerFile(
+                                                event.currentTarget.files?.item(0) ?? null,
+                                            );
+                                            event.currentTarget.value = "";
+                                        }}
                                     />
+                                    {answerFile && (
+                                        <Group justify="space-between">
+                                            <Text size="sm" truncate>
+                                                {answerFile.name}
+                                            </Text>
+                                            <Button
+                                                color="red"
+                                                variant="light"
+                                                disabled={isAnswerDisabled}
+                                                onClick={() => selectAnswerFile(null)}
+                                            >
+                                                Remove image
+                                            </Button>
+                                        </Group>
+                                    )}
                                     {answerPreviewUrl && (
                                         <Image
                                             src={answerPreviewUrl}
@@ -367,6 +493,17 @@ export function GamePage() {
                     <Card withBorder radius="md" padding="lg">
                         <Stack gap="sm">
                             <Title order={2}>Vote for the impostor</Title>
+                            {progress.actual_question && (
+                                <Card withBorder radius="sm" padding="sm">
+                                    <Stack gap="xs">
+                                        <Title order={3}>Actual question</Title>
+                                        <Text size="sm" c="dimmed">
+                                            {progress.actual_question.category}
+                                        </Text>
+                                        <Text>{progress.actual_question.question}</Text>
+                                    </Stack>
+                                </Card>
+                            )}
                             <Title order={3}>Submitted images</Title>
                             {Object.entries(progress.answers ?? {}).length > 0 ? (
                                 Object.entries(progress.answers ?? {}).map(

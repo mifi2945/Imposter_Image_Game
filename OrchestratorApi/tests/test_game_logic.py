@@ -78,12 +78,14 @@ def test_answers_and_votes_count_once_and_advance_state():
     assert game.state == GameState.ASSIGNING_ROLES
 
 
-def test_public_progress_shows_answers_only_when_voting():
+def test_public_progress_reveals_answers_and_actual_question_only_when_voting():
     game = make_game()
     image_key = UUID("00000000-0000-0000-0000-000000000001")
     game = record_answer(game, "alice", 1, image_key)
 
-    assert public_progress(game).answers is None
+    progress = public_progress(game)
+    assert progress.answers is None
+    assert progress.actual_question is None
 
     game = game.model_copy(
         update={
@@ -91,7 +93,9 @@ def test_public_progress_shows_answers_only_when_voting():
             "answer_image_keys": {"alice": image_key},
         }
     )
-    assert public_progress(game).answers == {"alice": image_key}
+    progress = public_progress(game)
+    assert progress.answers == {"alice": image_key}
+    assert progress.actual_question == game.non_impostor_question
 
 
 def test_stale_round_and_nonmember_are_rejected():
