@@ -23,6 +23,7 @@ class AccountDB(BaseModel):
     password: str
     refresh_token: str
     expires: str
+    points: int = Field(ge=0, default=0)
 
 class JWT(BaseModel):
     sub: str

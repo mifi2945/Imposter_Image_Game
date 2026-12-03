@@ -24,10 +24,21 @@ bearer_scheme = HTTPBearer()
 db = firestore.AsyncClient(project=os.environ.get("PROJECT", "impostor-image-game-514519"), 
                            database=os.environ.get("ACCOUNTS_DB", "accounts-api-db"))
 
+LOCALHOST_IPS = {"127.0.0.1", "::1"}
+DB_COLLECTION = "users"
+
+def verify_localhost(request: Request):
+    client_host = request.client.host if request.client else None
+    if client_host not in LOCALHOST_IPS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access restricted to localhost"
+        )
+
 @app.post("/sign_up", status_code=status.HTTP_201_CREATED)
 async def sign_up(account: Account):
     user = account.username
-    doc = await db.collection("users").document(user).get()
+    doc = await db.collection(DB_COLLECTION).document(user).get()
     if doc.exists:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -35,7 +46,7 @@ async def sign_up(account: Account):
         )
 
     pw = account.password
-    tokens = Token.gen_tokens(user, "user")
+    tokens = Token.gen_tokens(user, Role.USER)
 
     # save to db
     doc = AccountDB(
@@ -44,7 +55,7 @@ async def sign_up(account: Account):
         refresh_token=tokens['hash_refresh_token'],
         expires=(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat()
     ).model_dump()
-    await db.collection("users").document(user).set(doc)
+    await db.collection(DB_COLLECTION).document(user).set(doc)
 
     return {"access_token": tokens["access_token"],
             "refresh_token": tokens["raw_refresh_token"]}
@@ -53,7 +64,7 @@ async def sign_up(account: Account):
 async def sign_in(account: Account):
     user = account.username
     pw = account.password
-    doc = await db.collection("users").document(user).get()
+    doc = await db.collection(DB_COLLECTION).document(user).get()
 
     # user does not exist / wrong password
     if not doc.exists or not verify_password(pw, doc.get("password")):
@@ -67,7 +78,7 @@ async def sign_in(account: Account):
         "refresh_token": tokens['hash_refresh_token'],
         "expires": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat()
     }
-    await db.collection("users").document(user).update(refresh_token_update)
+    await db.collection(DB_COLLECTION).document(user).update(refresh_token_update)
     return {
         "access_token": tokens["access_token"],
         "refresh_token": tokens["raw_refresh_token"]
@@ -89,7 +100,7 @@ async def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer_sche
         )
     
     jwt = JWT(**claims)
-    doc = await db.collection("users").document(jwt.sub).get()
+    doc = await db.collection(DB_COLLECTION).document(jwt.sub).get()
     if not doc.exists:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -99,7 +110,7 @@ async def logout(credentials: HTTPAuthorizationCredentials = Depends(bearer_sche
     # set refresh token and exp date to none and now, respectively
     update = {"refresh_token": "",
               "expires": datetime.datetime.now(datetime.timezone.utc).isoformat()}
-    await db.collection("users").document(jwt.sub).update(update)
+    await db.collection(DB_COLLECTION).document(jwt.sub).update(update)
 
     return
     
@@ -109,7 +120,7 @@ async def refresh(body: RefreshBody):
     username = body.username
     refresh_token = body.refresh_token
 
-    doc = await db.collection("users").document(username).get()
+    doc = await db.collection(DB_COLLECTION).document(username).get()
     if not doc.exists:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -128,6 +139,67 @@ async def refresh(body: RefreshBody):
     return {"access_token": Token.create_access_token(username, doc.get("role"))}
 
 
+@app.get("/users")
+async def get_users(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+    claims = Token.verify_access_token(credentials.credentials)
+    if claims is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Access token invalid or expired"
+        )
+
+    jwt = JWT(**claims)
+    print(jwt.role)
+    if jwt.role != Role.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admins only"
+        )
+
+    users = db.collection(DB_COLLECTION).select([]).stream()
+    return [user.id async for user in users]
+
+
+@app.post("/sign_up_admin", dependencies=[Depends(verify_localhost)], status_code=status.HTTP_201_CREATED)
+async def sign_up_admin(account: Account):
+    user = account.username
+    doc = await db.collection(DB_COLLECTION).document(user).get()
+    if doc.exists:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username already exists"
+        )
+
+    pw = account.password
+    tokens = Token.gen_tokens(user, Role.ADMIN)
+
+    # save to db
+    doc = AccountDB(
+        role=Role.ADMIN,
+        password=hash_password(pw),
+        refresh_token=tokens['hash_refresh_token'],
+        expires=(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)).isoformat()
+    ).model_dump()
+    await db.collection(DB_COLLECTION).document(user).set(doc)
+
+    return {"access_token": tokens["access_token"],
+            "refresh_token": tokens["raw_refresh_token"]}
+
+@app.get("/stats")
+async def get_stats(n: int | None = None, credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
+    claims = Token.verify_access_token(credentials.credentials)
+    if claims is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Access token invalid or expired"
+        )
+    
+    users = db.collection(DB_COLLECTION).select(["points"]).order_by("points", firestore.Query.DESCENDING)
+    if n is not None:
+        users = users.limit(n)
+
+    return [AccountStat(username=user.id, points=user.get("points")) async for user in users.stream()]
+
 @app.get("/health")
 async def health_check():
     return "I'm alive"
@@ -136,7 +208,7 @@ async def health_check():
 
 # @app.get("/test_db")
 # async def test_db():
-#     doc = await db.collection("users").document("admin123").get()
+#     doc = await db.collection(DB_COLLECTION).document("admin123").get()
 #     return doc.to_dict()
 
 # @app.get("/test_token_verify")
