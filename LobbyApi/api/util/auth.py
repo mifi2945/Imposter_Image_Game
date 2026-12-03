@@ -25,6 +25,7 @@ class TokenClaims(BaseModel):
     exp: int
 
     role: str
+    header: str | None = None # for passing the original header to other services
 
 
 def get_current_user(
@@ -70,6 +71,7 @@ def get_current_user(
         sub=claims.sub.lower(),
         exp=claims.exp,
         role=claims.role.lower(),
+        header=f"{credentials.scheme} {credentials.credentials}",
     )
 
 

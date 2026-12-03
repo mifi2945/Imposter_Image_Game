@@ -191,7 +191,7 @@ async def vote(
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 f"{base_url.rstrip('/')}/votes/{lobby_id}/advance",
-                params={"round": round_id},
+                params={"round": round_id}, auth={"Authorization": user.header},
             )
             response.raise_for_status()
     except httpx.HTTPError as exc:

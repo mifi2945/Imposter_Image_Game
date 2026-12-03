@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Body, HTTPException, Path, Query, status
 
+from util.auth import AuthUser
 from database import (
     get_lobby_round,
     get_lobby_state as get_lobby_state_record,
@@ -13,7 +14,12 @@ router = APIRouter(prefix="/{lobby_id}")
 
 
 @router.get("/state", responses={404: {"description": "Lobby not found"}})
-async def get_lobby_state(lobby_id: str) -> dict[str, str]:
+async def get_lobby_state(lobby_id: str, auth: AuthUser) -> dict[str, str]:
+    if auth is None or auth.role != "service":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
     state = get_lobby_state_record(lobby_id)
     if state is None:
         raise HTTPException(
@@ -27,7 +33,13 @@ async def get_lobby_state(lobby_id: str) -> dict[str, str]:
 async def update_lobby_state(
     lobby_id: str,
     state: str = Body(embed=True),
+    auth: AuthUser = None
 ) -> dict[str, str]:
+    if auth is None or auth.role != "service":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
     if not set_lobby_state(lobby_id, state):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -37,7 +49,12 @@ async def update_lobby_state(
 
 
 @router.get("/round", responses={404: {"description": "Lobby not found"}})
-async def get_lobby_round_route(lobby_id: str) -> dict[str, int]:
+async def get_lobby_round_route(lobby_id: str, auth: AuthUser) -> dict[str, int]:
+    if auth is None or auth.role != "service":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
     round_id = get_lobby_round(lobby_id)
     if round_id is None:
         raise HTTPException(
@@ -51,7 +68,13 @@ async def get_lobby_round_route(lobby_id: str) -> dict[str, int]:
 async def update_lobby_round(
     lobby_id: str,
     round: int = Body(embed=True, ge=0),
+    auth: AuthUser = None
 ) -> dict[str, int]:
+    if auth is None or auth.role != "service":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
     if not set_lobby_round(lobby_id, round):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -61,7 +84,12 @@ async def update_lobby_round(
 
 
 @router.get("/users", responses={404: {"description": "Lobby not found"}})
-async def get_lobby_users(lobby_id: str) -> dict[str, list[str]]:
+async def get_lobby_users(lobby_id: str, auth: AuthUser = None) -> dict[str, list[str]]:
+    if auth is None or auth.role != "service":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
     usernames = get_lobby_usernames(lobby_id)
     if usernames is None:
         raise HTTPException(
@@ -75,7 +103,13 @@ async def get_lobby_users(lobby_id: str) -> dict[str, list[str]]:
 async def get_votes(
     lobby_id: str,
     round_id: int | None = Query(default=None, ge=0),
+    auth: AuthUser = None
 ) -> dict[str, str]:
+    if auth is None or auth.role != "service":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
     votes = get_lobby_votes(lobby_id, round_id)
     if votes is None:
         raise HTTPException(
@@ -89,7 +123,13 @@ async def get_votes(
 async def get_votes_for_round(
     lobby_id: str,
     round: int = Path(ge=0),
+    auth: AuthUser = None
 ) -> dict[str, str]:
+    if auth is None or auth.role != "service":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
     votes = get_lobby_votes(lobby_id, round)
     if votes is None:
         raise HTTPException(
