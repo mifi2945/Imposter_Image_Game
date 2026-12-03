@@ -82,6 +82,7 @@ class GameProgress(BaseModel):
     num_answers: int
     num_votes: int
     answers: dict[str, UUID] | None = None
+    actual_question: Question | None = None
 
 
 class UploadEvent(BaseModel):

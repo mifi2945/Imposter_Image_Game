@@ -17,6 +17,7 @@ export interface GameProgress {
     num_answers: number;
     num_votes: number;
     answers?: Record<string, string> | null;
+    actual_question?: Question | null;
 }
 
 export interface GameStartResponse {

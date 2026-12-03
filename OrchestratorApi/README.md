@@ -30,7 +30,7 @@ The service owns its `pyproject.toml` and `uv.lock`. Its Dockerfile uses Python
 Deployment supplies the first four using internal Kubernetes DNS names. Chat
 has no Kubernetes Service or message endpoint yet, so its proxy remains an
 explicit stub and `CHAT_API_URL` is not configured in GKE. The Accounts points
-proxy still awaits its request contract. Set `REDIS_URL` for game state storage.
+write proxy still awaits its request contract. Set `REDIS_URL` for game state storage.
 Lobby's `POST /lobbies/{lobby_id}/start` marks a lobby as `starting` and calls
 Orchestrator's `POST /game/startGame/{lobby_id}` with the host's token. Orchestrator verifies the host, requests the
 question pair, chooses one impostor, and stores the assignment privately in
@@ -45,8 +45,9 @@ becomes `voting`, and Orchestrator updates Lobby's state. Players then vote thro
 `POST /lobbies/{lobby_id}/vote`. Lobby stores each vote and notifies Orchestrator,
 which reads Lobby's vote map. After all players vote, the
 game briefly enters `assigning_roles` and automatically starts the next round.
-`GET /game/{lobby_id}/status` exposes round, state, player count, and the two
-submission counts without exposing roles or questions. At start, Orchestrator
+`GET /game/{lobby_id}/status` exposes round, state, player count, and submission
+counts without exposing roles or questions. Submitted image keys are included
+only during voting so players can inspect each answer before voting. At start, Orchestrator
 reserves disjoint question pairs from the existing Questions list route so
 later rounds never reuse a question. When no pairs remain, the game becomes
 `finished`. Questions added after the game starts are available to future

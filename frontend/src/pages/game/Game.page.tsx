@@ -366,6 +366,17 @@ export function GamePage() {
                     <Card withBorder radius="md" padding="lg">
                         <Stack gap="sm">
                             <Title order={2}>Vote for the impostor</Title>
+                            {progress.actual_question && (
+                                <Card withBorder radius="sm" padding="sm">
+                                    <Stack gap="xs">
+                                        <Title order={3}>Actual question</Title>
+                                        <Text size="sm" c="dimmed">
+                                            {progress.actual_question.category}
+                                        </Text>
+                                        <Text>{progress.actual_question.question}</Text>
+                                    </Stack>
+                                </Card>
+                            )}
                             <Title order={3}>Submitted images</Title>
                             {Object.entries(progress.answers ?? {}).length > 0 ? (
                                 Object.entries(progress.answers ?? {}).map(
