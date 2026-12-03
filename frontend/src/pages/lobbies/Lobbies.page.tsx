@@ -19,7 +19,7 @@ import { lobbySlice } from "~/redux";
 
 export function LobbiesPage() {
     const navigate = useNavigate();
-    const { getLobbies } = useActions(lobbySlice.actions);
+    const { getLobbies, removeLobby } = useActions(lobbySlice.actions);
     const { accessToken, account } = useAppSelector((state) => state.auth);
     const { errorMessage, isLoading, lobbies } = useAppSelector((state) => state.lobby);
     const [lobbyName, setLobbyName] = useState("");
@@ -191,7 +191,11 @@ export function LobbiesPage() {
 
                 <Stack gap="md">
                     {lobbies.map((lobby) => (
-                        <LobbyCard key={lobby.lobby_id} lobby={lobby} />
+                        <LobbyCard
+                            key={lobby.lobby_id}
+                            lobby={lobby}
+                            onLobbyDeleted={() => removeLobby(lobby.lobby_id)}
+                        />
                     ))}
                 </Stack>
             </Stack>

@@ -273,18 +273,18 @@ export function GamePage() {
     };
 
     const resetFinishedGame = async () => {
-        if (!isAdmin) {
+        if (!isAdmin || !isHost) {
             return;
         }
 
         setIsResettingGame(true);
         setResetGameError(undefined);
         try {
-            await gameHub.resetFinishedGame(lobbyId);
+            const response = await gameHub.resetFinishedGame(lobbyId);
             dispatch(gameSlice.actions.reset());
             setLobby((currentLobby) =>
                 currentLobby
-                    ? { ...currentLobby, state: "waiting_for_players", round: 0 }
+                    ? { ...currentLobby, state: "waiting_for_players", round: response.round }
                     : currentLobby,
             );
         } catch (error) {
@@ -653,7 +653,7 @@ export function GamePage() {
                                             {resetGameError}
                                         </Alert>
                                     )}
-                                    {isAdmin && (
+                                    {isAdmin && isHost && (
                                         <Button
                                             onClick={() => void resetFinishedGame()}
                                             loading={isResettingGame}
@@ -685,7 +685,14 @@ export function GamePage() {
                     </Stack>
                 </Grid.Col>
                 {lobby && (
-                    <Grid.Col span={{ base: 12, lg: 4 }}>
+                    <Grid.Col
+                        span={{ base: 12, lg: 4 }}
+                        style={{
+                            alignSelf: "start",
+                            position: "sticky",
+                            top: "var(--mantine-spacing-md)",
+                        }}
+                    >
                         <ChatPanel lobbyId={lobbyId} accessToken={auth.accessToken} />
                     </Grid.Col>
                 )}

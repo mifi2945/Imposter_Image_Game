@@ -28,6 +28,7 @@ function formatTimestamp(value: string) {
 
 export function ChatPanel({ lobbyId, accessToken }: ChatPanelProps) {
     const [messages, setMessages] = useState<ChatMessage[]>([]);
+    const scrollAreaRef = useRef<HTMLDivElement>(null);
     const [draft, setDraft] = useState("");
     const [connection, setConnection] = useState<"connecting" | "connected" | "disconnected">(
         "connecting",
@@ -35,6 +36,13 @@ export function ChatPanel({ lobbyId, accessToken }: ChatPanelProps) {
     const [errorMessage, setErrorMessage] = useState<string>();
     const [isSending, setIsSending] = useState(false);
     const refreshAttempted = useRef(false);
+
+    useEffect(() => {
+        const viewport = scrollAreaRef.current;
+        if (viewport) {
+            viewport.scrollTo({ top: viewport.scrollHeight, behavior: "smooth" });
+        }
+    }, [messages]);
 
     useEffect(() => {
         refreshAttempted.current = false;
@@ -89,15 +97,15 @@ export function ChatPanel({ lobbyId, accessToken }: ChatPanelProps) {
                     if (!refreshAttempted.current) {
                         refreshAttempted.current = true;
                         setConnection("connecting");
-                        void refreshCurrentAccessToken(accessToken)
-                            .catch((error: unknown) => {
-                                if (!isActive) {
-                                    return;
-                                }
-                                setConnection("disconnected");
-                                const reason = error instanceof Error ? error.message : "Unknown refresh error";
-                                setErrorMessage(`Chat token refresh failed: ${reason}`);
-                            });
+                        void refreshCurrentAccessToken(accessToken).catch((error: unknown) => {
+                            if (!isActive) {
+                                return;
+                            }
+                            setConnection("disconnected");
+                            const reason =
+                                error instanceof Error ? error.message : "Unknown refresh error";
+                            setErrorMessage(`Chat token refresh failed: ${reason}`);
+                        });
                     } else {
                         setErrorMessage("The refreshed token was rejected. Sign in again.");
                     }
@@ -144,14 +152,14 @@ export function ChatPanel({ lobbyId, accessToken }: ChatPanelProps) {
                 <Group justify="space-between" align="center">
                     <Title order={2}>Lobby chat</Title>
                     <Text size="sm" c="dimmed">
-                                                {connection === "connected"
-                                                        ? "Connected"
-                                                        : connection === "connecting"
-                                                            ? "Connecting"
-                                                            : "Disconnected"}
+                        {connection === "connected"
+                            ? "Connected"
+                            : connection === "connecting"
+                              ? "Connecting"
+                              : "Disconnected"}
                     </Text>
                 </Group>
-                <ScrollArea h={240} offsetScrollbars>
+                <ScrollArea h={240} offsetScrollbars viewportRef={scrollAreaRef}>
                     <Stack gap="sm" pr="sm">
                         {messages.length === 0 ? (
                             <Text size="sm" c="dimmed">

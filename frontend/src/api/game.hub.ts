@@ -1,4 +1,4 @@
-import { executeRequest, send } from "./hub";
+import { send } from "./hub";
 import { getServiceUrls } from "./service-urls";
 import type { Question } from "~/models";
 
@@ -62,7 +62,7 @@ export async function getPlayerQuestion(lobbyId: string) {
 }
 
 export async function resetFinishedGame(lobbyId: string) {
-    await executeRequest({
+    return send<GameStartResponse>({
         baseUrl: getServiceUrls().orchestrator,
         endpoint: `/game/${encodeURIComponent(lobbyId)}/next-round`,
         method: "POST",
