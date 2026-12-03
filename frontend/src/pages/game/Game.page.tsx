@@ -444,7 +444,12 @@ export function GamePage() {
                         ))}
                     </Stack>
                 )}
-                {lobby && <ChatPanel lobbyId={lobbyId} accessToken={auth.accessToken} />}
+                {lobby && (
+                    <ChatPanel
+                        lobbyId={lobbyId}
+                        accessToken={auth.accessToken}
+                    />
+                )}
             </Stack>
         </Container>
     );

@@ -105,7 +105,9 @@ async function getReplacementAccessToken(store: Store, failedAccessToken: string
                 return accessToken;
             })
             .catch((error: unknown) => {
-                store.dispatch({ type: "auth/reset" });
+                if (error instanceof HttpError && [400, 403].includes(error.status)) {
+                    store.dispatch({ type: "auth/reset" });
+                }
                 throw error;
             })
             .finally(() => {
@@ -114,6 +116,10 @@ async function getReplacementAccessToken(store: Store, failedAccessToken: string
     }
 
     return refreshPromise;
+}
+
+export function refreshCurrentAccessToken(failedAccessToken: string) {
+    return getReplacementAccessToken(getStore(), failedAccessToken);
 }
 
 export async function executeRequest(request: RequestOptions) {

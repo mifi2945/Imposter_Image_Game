@@ -2,7 +2,9 @@ import asyncio
 import json
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from ChatApi.src import api
 from ChatApi.src.api import UserClaims, app
@@ -173,3 +175,31 @@ def test_websocket_replays_history_and_pushes_new_messages(chat_redis, monkeypat
                 ("chat:lobby-1:events", json.dumps(latest))
             )
             assert websocket.receive_json() == {"type": "message", "message": latest}
+
+
+@pytest.mark.parametrize(
+    ("status_code", "close_code"),
+    [(403, 4403), (404, 4404), (503, 1013)],
+)
+def test_websocket_preserves_lobby_failure_type(
+    chat_redis,
+    monkeypatch,
+    status_code,
+    close_code,
+):
+    async def authenticate(token, client):
+        return UserClaims(sub="alice", exp=2_000_000_000, role="user")
+
+    async def reject_lobby_access(*args, **kwargs):
+        raise HTTPException(status_code=status_code, detail="lobby access check failed")
+
+    monkeypatch.setattr(api, "authenticate_token", authenticate)
+    monkeypatch.setattr(api, "ensure_lobby_member", reject_lobby_access)
+
+    with TestClient(app) as test_client:
+        with test_client.websocket_connect("/ws/lobby-1") as websocket:
+            websocket.send_json({"access_token": "valid-token"})
+            with pytest.raises(WebSocketDisconnect) as disconnect:
+                websocket.receive_json()
+
+    assert disconnect.value.code == close_code

@@ -204,7 +204,12 @@ async def chat_updates(websocket: WebSocket, lobby_id: str) -> None:
         await websocket.close(code=4401, reason="Authentication timed out")
         return
     except HTTPException as exc:
-        close_code = 4401 if exc.status_code == status.HTTP_401_UNAUTHORIZED else 4403
+        close_code = {
+            status.HTTP_401_UNAUTHORIZED: 4401,
+            status.HTTP_403_FORBIDDEN: 4403,
+            status.HTTP_404_NOT_FOUND: 4404,
+            status.HTTP_503_SERVICE_UNAVAILABLE: 1013,
+        }.get(exc.status_code, 1011)
         await websocket.close(code=close_code, reason=str(exc.detail)[:120])
         return
     except (ValueError, AttributeError):

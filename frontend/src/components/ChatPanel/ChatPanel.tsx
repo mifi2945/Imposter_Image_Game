@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
     Alert,
     Button,
@@ -12,6 +12,7 @@ import {
 } from "@mantine/core";
 import { getServiceUrls } from "~/api";
 import { sendChatMessage, type ChatMessage } from "~/api/chat.hub";
+import { refreshCurrentAccessToken } from "~/api/hub";
 
 interface ChatPanelProps {
     lobbyId: string;
@@ -33,6 +34,11 @@ export function ChatPanel({ lobbyId, accessToken }: ChatPanelProps) {
     );
     const [errorMessage, setErrorMessage] = useState<string>();
     const [isSending, setIsSending] = useState(false);
+    const refreshAttempted = useRef(false);
+
+    useEffect(() => {
+        refreshAttempted.current = false;
+    }, [lobbyId]);
 
     useEffect(() => {
         let isActive = true;
@@ -55,6 +61,7 @@ export function ChatPanel({ lobbyId, accessToken }: ChatPanelProps) {
                     message?: ChatMessage;
                 };
                 if (payload.type === "history" && payload.messages) {
+                    refreshAttempted.current = false;
                     setMessages(payload.messages);
                     setConnection("connected");
                 } else if (payload.type === "message" && payload.message) {
@@ -78,8 +85,30 @@ export function ChatPanel({ lobbyId, accessToken }: ChatPanelProps) {
         socket.onclose = (event) => {
             if (isActive) {
                 setConnection("disconnected");
-                if (event.code === 4401 || event.code === 4403) {
-                    setErrorMessage("You are not allowed to access this lobby chat.");
+                if (event.code === 4401) {
+                    if (!refreshAttempted.current) {
+                        refreshAttempted.current = true;
+                        setConnection("connecting");
+                        void refreshCurrentAccessToken(accessToken)
+                            .catch((error: unknown) => {
+                                if (!isActive) {
+                                    return;
+                                }
+                                setConnection("disconnected");
+                                const reason = error instanceof Error ? error.message : "Unknown refresh error";
+                                setErrorMessage(`Chat token refresh failed: ${reason}`);
+                            });
+                    } else {
+                        setErrorMessage("The refreshed token was rejected. Sign in again.");
+                    }
+                } else if (event.code === 4403) {
+                    setErrorMessage(event.reason || "You are not a member of this lobby.");
+                } else if (event.code === 4404) {
+                    setErrorMessage("This lobby no longer exists.");
+                } else if (event.code === 1013) {
+                    setErrorMessage(event.reason || "Chat is temporarily unavailable.");
+                } else if (event.code !== 1000) {
+                    setErrorMessage(event.reason || `Chat disconnected (code ${event.code}).`);
                 }
             }
         };
