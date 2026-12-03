@@ -5,6 +5,17 @@ from .base import ServiceProxy
 
 
 class AccountsProxy(ServiceProxy):
+    async def sign_in_service_account(self, name: str, password: str) -> str:
+        response = await self.client.post(
+            f"{self.base_url}/sign_in_service_account",
+            json={"name": name, "password": password},
+        )
+        response.raise_for_status()
+        token = response.json().get("access_token")
+        if not isinstance(token, str) or not token:
+            raise ValueError("Accounts service sign-in response has no access token")
+        return token
+
     async def get_public_key(self) -> str:
         response = await self.client.get(f"{self.base_url}/public_key")
         response.raise_for_status()

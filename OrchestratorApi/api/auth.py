@@ -36,5 +36,4 @@ async def get_current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid access token") from exc
     return TokenClaims(sub=claims.sub.lower(), exp=claims.exp, role=claims.role.lower())
 
-
 AuthUser = Annotated[TokenClaims, Depends(get_current_user)]

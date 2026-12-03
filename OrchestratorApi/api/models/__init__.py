@@ -30,6 +30,11 @@ class RoundQuestions(BaseModel):
     non_impostor_question: Question
 
 
+class RoundResult(BaseModel):
+    impostor_username: str
+    votes: dict[str, str]
+
+
 class Game(BaseModel):
     lobby_id: str
     round: int
@@ -42,7 +47,7 @@ class Game(BaseModel):
     num_votes: int = 0
     answer_image_keys: dict[str, UUID] = Field(default_factory=dict)
     used_question_ids: list[int] = Field(default_factory=list)
-    queued_round_questions: list[RoundQuestions] = Field(default_factory=list)
+    round_result: RoundResult | None = None
 
 
 class LobbyInfo(BaseModel):
@@ -83,6 +88,7 @@ class GameProgress(BaseModel):
     num_votes: int
     answers: dict[str, UUID] | None = None
     actual_question: Question | None = None
+    round_result: RoundResult | None = None
 
 
 class UploadEvent(BaseModel):

@@ -96,6 +96,7 @@ services:
       - "8002:8080"
     environment:
       ACCOUNTS_API_URL: http://accounts-api:8000
+      SERVICE_ACCOUNT_PASSWORD: ${ORCHESTRATOR_SERVICE_ACCOUNT_PASSWORD:-}
       CHAT_API_URL: http://chat-api:8000
       FILES_API_URL: http://files-api:8080
       LOBBY_API_URL: http://lobby-api:8080

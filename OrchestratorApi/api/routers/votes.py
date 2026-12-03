@@ -4,8 +4,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from redis.exceptions import RedisError
 
-from ..game_logic import public_progress, record_lobby_vote_count
-from ..models import GameProgress, GameState
+from ..game_logic import public_progress, record_lobby_votes
+from ..models import GameProgress
 from ..proxies.lobby import LobbyProxy, get_lobby_proxy
 from ..store import GameStore, get_game_store
 from .game import sync_lobby
@@ -36,10 +36,8 @@ async def advance_after_lobby_vote(
     try:
         game = await store.update(
             lobby_id,
-            lambda current: record_lobby_vote_count(current, round, len(votes)),
+            lambda current: record_lobby_votes(current, round, votes),
         )
-        if game is not None and game.state == GameState.ASSIGNING_ROLES:
-            game = await store.advance_round(lobby_id)
     except RedisError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Game state unavailable") from exc
     if game is None:

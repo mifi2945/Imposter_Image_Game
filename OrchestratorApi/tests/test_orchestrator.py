@@ -10,8 +10,7 @@ from api.config import Settings
 from api.main import create_app
 from api.auth import TokenClaims, get_current_user
 from api.models import GameState
-from api.game_logic import assign_next_round, finish_if_out_of_questions
-from api.proxies.accounts import AccountsProxy
+from api.proxies.accounts import AccountsProxy, get_accounts_proxy
 from api.proxies.chat import ChatProxy
 from api.proxies.files import FilesProxy, get_files_proxy
 from api.proxies.lobby import LobbyProxy
@@ -77,6 +76,8 @@ def test_known_proxy_routes_and_auth_header():
             return httpx.Response(200, content=b"image", headers={"content-type": "image/png"})
         if request.url.path == "/public_key":
             return httpx.Response(200, json="PUBLIC KEY")
+        if request.url.path == "/sign_in_service_account":
+            return httpx.Response(200, json={"access_token": "service-token"})
         if request.url.path == "/lobbies/42":
             return httpx.Response(200, json={"code": "ABCD"})
         if request.url.path == "/lobbies/42/votes/1":
@@ -99,11 +100,12 @@ def test_known_proxy_routes_and_auth_header():
             await lobby.set_round("42", 1)
             await lobby.set_state("42", "voting")
             assert await lobby.get_votes("42", 1) == {"alice": "bob"}
-            assert await QuestionsProxy(client, "http://questions.local").get_round_question("token") == {
+            assert await QuestionsProxy(client, "http://questions.local").get_round_question("token", [1, 2]) == {
                 "imposter_question": {"id": 1}
             }
-            assert await QuestionsProxy(client, "http://questions.local").get_questions("token") == []
-            assert await AccountsProxy(client, "http://accounts.local").get_public_key() == "PUBLIC KEY"
+            accounts = AccountsProxy(client, "http://accounts.local")
+            assert await accounts.get_public_key() == "PUBLIC KEY"
+            assert await accounts.sign_in_service_account("accounts", "test-password") == "service-token"
             chat_message = await ChatProxy(client, "http://chat.local").send_message(
                 "42", "hello", "Bearer token"
             )
@@ -119,16 +121,17 @@ def test_known_proxy_routes_and_auth_header():
         ("PUT", "/lobbies/42/state"),
         ("GET", "/lobbies/42/votes/1"),
         ("GET", "/questions/round"),
-        ("GET", "/questions/"),
         ("GET", "/public_key"),
+        ("POST", "/sign_in_service_account"),
         ("POST", "/messages"),
     ]
     assert calls[6].headers["authorization"] == "Bearer token"
-    assert calls[7].headers["authorization"] == "Bearer token"
+    assert list(calls[6].url.params.multi_items()) == [("exclude_ids", "1"), ("exclude_ids", "2")]
     assert calls[9].headers["authorization"] == "Bearer token"
     assert calls[9].content == b'{"lobby_id":"42","message":"hello"}'
     assert calls[3].content == b'{"round":1}'
     assert calls[4].content == b'{"state":"voting"}'
+    assert calls[8].content == b'{"name":"accounts","password":"test-password"}'
 
 
 def test_start_assigns_one_impostor_and_only_returns_each_players_question():
@@ -137,13 +140,14 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
             self.state = "starting"
             self.round = 0
             self.votes = {}
+            self.usernames = ["host", "alice", "bob", "charlie"]
 
         async def get_lobby(self, lobby_id):
             assert lobby_id == "abcd1234"
             return {
                 "info": {"host_username": "host"},
                 "state": self.state,
-                "usernames": ["host", "alice", "bob", "charlie"],
+                "usernames": self.usernames,
                 "round": self.round,
             }
 
@@ -159,22 +163,19 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
     class FakeQuestions:
         calls = 0
 
-        async def get_round_question(self, token):
-            assert token == "admin-token"
+        async def get_round_question(self, token, excluded_ids=None):
+            assert token == "service-token"
             self.calls += 1
+            assert excluded_ids == {1: [], 2: [1, 2], 3: [1, 2, 3, 4]}[self.calls]
+            if self.calls == 3:
+                request = httpx.Request("GET", "http://questions.local/questions/round")
+                response = httpx.Response(404, request=request)
+                raise httpx.HTTPStatusError("No unused pair", request=request, response=response)
+            question_ids = (1, 2) if self.calls == 1 else (3, 4)
             return {
-                "imposter_question": {"id": 1, "category": "food", "question": "Impostor?"},
-                "non_impostor_question": {"id": 2, "category": "food", "question": "Regular?"},
+                "imposter_question": {"id": question_ids[0], "category": "food", "question": "Impostor?"},
+                "non_impostor_question": {"id": question_ids[1], "category": "food", "question": "Regular?"},
             }
-
-        async def get_questions(self, token):
-            assert token == "admin-token"
-            return [
-                {"id": 1, "category": "food", "question": "Impostor?"},
-                {"id": 2, "category": "food", "question": "Regular?"},
-                {"id": 3, "category": "sports", "question": "Sports impostor?"},
-                {"id": 4, "category": "sports", "question": "Sports regular?"},
-            ]
 
     class FakeStore:
         game = None
@@ -192,30 +193,35 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
             self.game = change(self.game)
             return self.game
 
-        async def advance_round(self, lobby_id):
-            if self.game.queued_round_questions:
-                self.game = assign_next_round(self.game, self.game.queued_round_questions[0])
-            else:
-                self.game = finish_if_out_of_questions(self.game)
-            return self.game
+    class FakeAccounts:
+        calls = 0
+
+        async def sign_in_service_account(self, name, password):
+            assert (name, password) == ("accounts", "test-password")
+            self.calls += 1
+            return "service-token"
 
     app = create_app()
+    app.state.settings = Settings(service_account_password="test-password")
     store = FakeStore()
     lobby = FakeLobby()
     questions = FakeQuestions()
+    accounts = FakeAccounts()
     current_user = {"sub": "host", "role": "user"}
     app.dependency_overrides[get_current_user] = lambda: TokenClaims(
         sub=current_user["sub"], exp=9999999999, role=current_user["role"]
     )
     app.dependency_overrides[get_lobby_proxy] = lambda: lobby
     app.dependency_overrides[get_questions_proxy] = lambda: questions
+    app.dependency_overrides[get_accounts_proxy] = lambda: accounts
     app.dependency_overrides[get_game_store] = lambda: store
 
     with TestClient(app) as client:
-        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"}).status_code == 501
-        assert questions.calls == 0
-        current_user["role"] = "admin"
-        response = client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer admin-token"})
+        app.state.settings.service_account_password = None
+        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"}).status_code == 503
+        assert accounts.calls == questions.calls == 0
+        app.state.settings.service_account_password = "test-password"
+        response = client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"})
         assert response.status_code == 200
         assert response.json() == {
             "lobby_id": "abcd1234",
@@ -226,8 +232,10 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
         assert (lobby.state, lobby.round) == ("pending_answers", 1)
         assert store.game.impostor_username in store.game.usernames
         assert questions.calls == 1
-        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer admin-token"}).json() == response.json()
+        assert accounts.calls == 1
+        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"}).json() == response.json()
         assert questions.calls == 1
+        assert accounts.calls == 1
 
         for username in store.game.usernames:
             current_user["sub"] = username
@@ -239,7 +247,7 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
 
         current_user["sub"] = "outsider"
         assert client.get("/game/abcd1234/question").status_code == 403
-        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer admin-token"}).status_code == 403
+        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"}).status_code == 403
 
         for index, username in enumerate(store.game.usernames, start=1):
             current_user["sub"] = username
@@ -257,16 +265,51 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
             lobby.votes.setdefault(1, {})[username] = suspect
             response = client.post("/votes/abcd1234/advance?round=1")
             assert response.status_code == 200
-        assert store.game.round == 2
-        assert store.game.state == GameState.PENDING_ANSWERS
-        assert store.game.num_answers == store.game.num_votes == 0
-        assert sorted(store.game.used_question_ids) == [1, 2, 3, 4]
-        assert store.game.queued_round_questions == []
-        assert (lobby.state, lobby.round) == ("pending_answers", 2)
-        assert client.post("/votes/abcd1234/advance?round=1").json()["round"] == 2
+        assert store.game.round == 1
+        assert store.game.state == GameState.FINISHED
+        assert (lobby.state, lobby.round) == ("finished", 1)
+        finished_progress = client.post("/votes/abcd1234/advance?round=1").json()
+        assert finished_progress["state"] == "finished"
+        assert finished_progress["round_result"] == {
+            "impostor_username": store.game.impostor_username,
+            "votes": lobby.votes[1],
+        }
         status_response = client.get("/game/abcd1234/status")
         assert status_response.status_code == 200
-        assert status_response.json()["round"] == 2
+        assert status_response.json()["round"] == 1
+        assert status_response.json()["round_result"] == finished_progress["round_result"]
+
+        current_user["sub"] = "outsider"
+        assert client.post("/game/abcd1234/next-round").status_code == 403
+        current_user["sub"] = "host"
+        next_response = client.post("/game/abcd1234/next-round")
+        assert next_response.status_code == 200
+        assert next_response.json()["round"] == 1
+        assert next_response.json()["state"] == "waiting_for_players"
+        assert questions.calls == accounts.calls == 1
+        assert store.game.num_answers == store.game.num_votes == 0
+        assert store.game.round_result is None
+        assert client.get("/game/abcd1234/status").json()["round_result"] is None
+        assert sorted(store.game.used_question_ids) == [1, 2]
+        assert (lobby.state, lobby.round) == ("waiting_for_players", 1)
+        assert client.post("/game/abcd1234/next-round").status_code == 409
+        assert client.get("/game/abcd1234/question").status_code == 409
+
+        lobby.usernames = ["host", "alice", "bob", "dave"]
+        current_user["sub"] = "dave"
+        assert client.get("/game/abcd1234/status").status_code == 200
+        current_user["sub"] = "charlie"
+        assert client.get("/game/abcd1234/status").status_code == 403
+        lobby.state = "starting"
+        current_user["sub"] = "host"
+        started = client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"})
+        assert started.status_code == 200
+        assert started.json()["round"] == 2
+        assert started.json()["state"] == "pending_answers"
+        assert store.game.usernames == sorted(lobby.usernames)
+        assert questions.calls == accounts.calls == 2
+        assert sorted(store.game.used_question_ids) == [1, 2, 3, 4]
+        assert (lobby.state, lobby.round) == ("pending_answers", 2)
 
         for index, username in enumerate(store.game.usernames, start=5):
             current_user["sub"] = username
@@ -281,3 +324,11 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
         assert store.game.state == GameState.FINISHED
         assert store.game.num_votes == len(store.game.usernames)
         assert lobby.state == "finished"
+        current_user["sub"] = "host"
+        assert client.post("/game/abcd1234/next-round").status_code == 200
+        assert lobby.state == "waiting_for_players"
+        lobby.state = "starting"
+        exhausted = client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"})
+        assert exhausted.status_code == 409
+        assert exhausted.json()["detail"] == "No unused question pair is available"
+        assert store.game.state == GameState.WAITING_FOR_PLAYERS

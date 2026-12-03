@@ -46,23 +46,30 @@ The authenticated `POST /game/{lobby_id}/answer` route also accepts an image key
 Each player counts once per round. When everyone has answered, the game state
 becomes `voting`, and Orchestrator updates Lobby's state. Players then vote through Lobby's
 `POST /lobbies/{lobby_id}/vote`. Lobby stores each vote and notifies Orchestrator,
-which reads Lobby's vote map. After all players vote, the
-game briefly enters `assigning_roles` and automatically starts the next round.
+which reads Lobby's vote map. After all players vote, the round enters
+`finished`. The host can then call `POST /game/{lobby_id}/next-round` to reopen
+the lobby in `waiting_for_players`, where players can join or leave. When the
+host starts the lobby again, Orchestrator uses its current player list to assign
+roles and begin the next round. Other players see the change through status polling.
 `GET /game/{lobby_id}/status` exposes round, state, player count, and submission
-counts without exposing roles or questions. Submitted image keys are included
-only during voting so players can inspect each answer before voting. At start, Orchestrator
-reserves disjoint question pairs from the existing Questions list route so
-later rounds never reuse a question. When no pairs remain, the game becomes
-`finished`. Questions added after the game starts are available to future
-games, not this game's reserved queue.
+counts without exposing roles while players are answering or voting. Submitted
+image keys and the actual question are available during voting and after the
+round finishes. Only at `finished` does the response include `round_result`
+with the impostor's username and Lobby's voter-to-suspect map. Orchestrator
+fetches only one question pair at a time from Questions and keeps the IDs used
+by this game. Questions excludes those IDs when selecting a later round. If no
+unused pair remains, the lobby start request returns 409 and the lobby stays
+open for players. Reopening the lobby clears the previous round's result; round
+history and scoring are not stored yet.
 
-**Regular hosts still cannot start a game.** Questions' existing
-`GET /questions/round` requires an admin JWT. Orchestrator currently forwards
-the caller's JWT to that route, so an admin who is also the lobby host can
-exercise the Orchestrator start endpoint, but a regular host receives 501.
-Lobby forwards the host's token, so a regular host receives an Orchestrator
-error until Questions provides a service-authorized round endpoint. Lobby's
-start route can be retried after a failed call. Lobby's internal state, round,
+Accounts exposes `POST /create_service_account` (localhost only) and
+`POST /sign_in_service_account`. Create an account named `accounts`
+once, then set `SERVICE_ACCOUNT_PASSWORD` to its password. Orchestrator uses the
+host's JWT to verify lobby ownership, signs in to Accounts with its own
+service account, and passes the resulting service JWT to Questions. Questions
+accepts any verified service-role JWT on `GET /questions/round`; question creation and deletion
+remain admin only. If the password is missing or sign-in fails, starting a game
+returns 503. Lobby's start route can be retried after a failed call. Lobby's internal state, round,
 and vote-read routes are currently unauthenticated and should be secured before
 exposure outside the cluster.
 The Orchestrator manifest applies its own Redis StatefulSet; local runs need

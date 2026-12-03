@@ -25,6 +25,12 @@ spec:
               value: "http://questions-api.questions.svc.cluster.local"
             - name: ACCOUNTS_API_URL
               value: "http://accounts-api-service.accounts.svc.cluster.local:8000"
+            - name: SERVICE_ACCOUNT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: orchestrator-service-account
+                  key: password
+                  optional: true
             - name: CHAT_API_URL
               value: "http://chat-api.chat.svc.cluster.local:8000"
             - name: REDIS_URL

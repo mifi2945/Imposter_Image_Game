@@ -6,12 +6,11 @@ from fastapi import HTTPException
 from redis.exceptions import WatchError
 
 from api.game_logic import (
-    assign_next_round,
-    finish_if_out_of_questions,
+    begin_next_round,
+    prepare_next_round,
     public_progress,
     record_answer,
-    record_lobby_vote_count,
-    reserve_question_pairs,
+    record_lobby_votes,
 )
 from api.models import Game, GameState, Question, RoundQuestions
 from api.store import GameStore
@@ -27,12 +26,6 @@ def make_game() -> Game:
         impostor_question=Question(id=1, category="food", question="Impostor?"),
         non_impostor_question=Question(id=2, category="food", question="Regular?"),
         used_question_ids=[1, 2],
-        queued_round_questions=[
-            RoundQuestions(
-                imposter_question=Question(id=3, category="sports", question="New impostor?"),
-                non_impostor_question=Question(id=4, category="sports", question="New regular?"),
-            )
-        ],
     )
 
 
@@ -47,38 +40,53 @@ def test_answers_and_votes_count_once_and_advance_state():
     game = record_answer(game, "bob", 1, bob_image)
     assert (game.num_answers, game.state) == (2, GameState.VOTING)
 
-    game = record_lobby_vote_count(game, 1, 1)
+    game = record_lobby_votes(game, 1, {"alice": "bob"})
     assert (game.num_votes, game.state) == (1, GameState.VOTING)
-    assert record_lobby_vote_count(game, 0, 2) == game
-    game = record_lobby_vote_count(game, 1, 2)
-    assert (game.num_votes, game.state) == (2, GameState.ASSIGNING_ROLES)
+    assert game.round_result is None
+    assert record_lobby_votes(game, 0, {"alice": "bob", "bob": "alice"}) == game
+    game = record_lobby_votes(game, 1, {"alice": "bob", "bob": "alice"})
+    assert (game.num_votes, game.state) == (2, GameState.FINISHED)
+    assert game.round_result.impostor_username == "alice"
+    assert game.round_result.votes == {"alice": "bob", "bob": "alice"}
+
+    waiting = prepare_next_round(game, 1)
+    assert waiting.state == GameState.WAITING_FOR_PLAYERS
+    assert waiting.round == 1
+    assert waiting.num_answers == waiting.num_votes == 0
+    assert waiting.round_result is None
 
     with pytest.raises(HTTPException) as reused:
-        assign_next_round(
-            game,
+        begin_next_round(
+            waiting,
             RoundQuestions(
                 imposter_question=Question(id=1, category="food", question="Old?"),
                 non_impostor_question=Question(id=3, category="food", question="New?"),
             ),
+            1,
+            ["alice", "bob"],
         )
     assert reused.value.status_code == 409
 
-    next_game = assign_next_round(
-        game,
+    next_game = begin_next_round(
+        waiting,
         RoundQuestions(
             imposter_question=Question(id=3, category="sports", question="New impostor?"),
             non_impostor_question=Question(id=4, category="sports", question="New regular?"),
         ),
+        1,
+        ["alice", "charlie"],
     )
     assert next_game.round == 2
     assert next_game.state == GameState.PENDING_ANSWERS
+    assert next_game.usernames == ["alice", "charlie"]
     assert next_game.used_question_ids == [1, 2, 3, 4]
     assert next_game.num_answers == next_game.num_votes == 0
     assert next_game.answer_image_keys == {}
-    assert game.state == GameState.ASSIGNING_ROLES
+    assert next_game.round_result is None
+    assert game.state == GameState.FINISHED
 
 
-def test_public_progress_reveals_answers_and_actual_question_only_when_voting():
+def test_public_progress_reveals_round_result_only_when_finished():
     game = make_game()
     image_key = UUID("00000000-0000-0000-0000-000000000001")
     game = record_answer(game, "alice", 1, image_key)
@@ -86,6 +94,7 @@ def test_public_progress_reveals_answers_and_actual_question_only_when_voting():
     progress = public_progress(game)
     assert progress.answers is None
     assert progress.actual_question is None
+    assert progress.round_result is None
 
     game = game.model_copy(
         update={
@@ -96,6 +105,14 @@ def test_public_progress_reveals_answers_and_actual_question_only_when_voting():
     progress = public_progress(game)
     assert progress.answers == {"alice": image_key}
     assert progress.actual_question == game.non_impostor_question
+    assert progress.round_result is None
+
+    finished = record_lobby_votes(game, 1, {"alice": "bob", "bob": "alice"})
+    progress = public_progress(finished)
+    assert progress.answers == {"alice": image_key}
+    assert progress.actual_question == game.non_impostor_question
+    assert progress.round_result.impostor_username == "alice"
+    assert progress.round_result.votes == {"alice": "bob", "bob": "alice"}
 
 
 def test_stale_round_and_nonmember_are_rejected():
@@ -109,25 +126,20 @@ def test_stale_round_and_nonmember_are_rejected():
     assert outsider.value.status_code == 403
 
 
-def test_reserved_pairs_never_reuse_a_question_and_game_finishes_when_exhausted():
-    inventory = [
-        Question(id=number, category="food", question=f"Question {number}")
-        for number in range(1, 7)
-    ]
-    pairs = reserve_question_pairs(inventory, {1, 2})
-    assert len(pairs) == 2
-    ids = [
-        question.id
-        for pair in pairs
-        for question in (pair.imposter_question, pair.non_impostor_question)
-    ]
-    assert set(ids) == {3, 4, 5, 6}
-    assert len(ids) == len(set(ids))
-
-    game = make_game().model_copy(update={"state": GameState.ASSIGNING_ROLES, "queued_round_questions": []})
-    finished = finish_if_out_of_questions(game)
-    assert finished.state == GameState.FINISHED
-    assert game.state == GameState.ASSIGNING_ROLES
+def test_next_round_requires_finished_state_and_current_round():
+    pair = RoundQuestions(
+        imposter_question=Question(id=3, category="sports", question="New impostor?"),
+        non_impostor_question=Question(id=4, category="sports", question="New regular?"),
+    )
+    with pytest.raises(HTTPException) as premature:
+        prepare_next_round(make_game(), 1)
+    assert premature.value.status_code == 409
+    with pytest.raises(HTTPException) as stale:
+        prepare_next_round(make_game().model_copy(update={"state": GameState.FINISHED}), 0)
+    assert stale.value.status_code == 409
+    with pytest.raises(HTTPException) as not_waiting:
+        begin_next_round(make_game().model_copy(update={"state": GameState.FINISHED}), pair, 1, ["alice", "bob"])
+    assert not_waiting.value.status_code == 409
 
 
 def test_concurrent_answer_updates_do_not_lose_a_count():

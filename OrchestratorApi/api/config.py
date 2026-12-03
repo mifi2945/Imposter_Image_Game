@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     lobby_api_url: str | None = None
     questions_api_url: str | None = None
     accounts_api_url: str | None = None
+    service_account_name: str = "accounts"
+    service_account_password: str | None = None
     chat_api_url: str | None = None
     redis_url: str = "redis://localhost:6379/0"
     cors_origins: str = ""

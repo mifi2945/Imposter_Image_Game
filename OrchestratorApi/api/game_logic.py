@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, status
 
-from .models import Game, GameProgress, GameState, Question, RoundQuestions
+from .models import Game, GameProgress, GameState, RoundQuestions, RoundResult
 
 
 def public_progress(game: Game) -> GameProgress:
@@ -16,30 +16,10 @@ def public_progress(game: Game) -> GameProgress:
         player_count=len(game.usernames),
         num_answers=game.num_answers,
         num_votes=game.num_votes,
-        answers=game.answer_image_keys if game.state == GameState.VOTING else None,
-        actual_question=game.non_impostor_question if game.state == GameState.VOTING else None,
+        answers=game.answer_image_keys if game.state in (GameState.VOTING, GameState.FINISHED) else None,
+        actual_question=game.non_impostor_question if game.state in (GameState.VOTING, GameState.FINISHED) else None,
+        round_result=game.round_result if game.state == GameState.FINISHED else None,
     )
-
-
-def reserve_question_pairs(questions: list[Question], used_ids: set[int]) -> list[RoundQuestions]:
-    """Shuffle each category and reserve disjoint pairs from unused questions."""
-    by_category: dict[str, list[Question]] = {}
-    for question in questions:
-        if question.id not in used_ids:
-            by_category.setdefault(question.category, []).append(question)
-    random = secrets.SystemRandom()
-    pairs: list[RoundQuestions] = []
-    for category_questions in by_category.values():
-        random.shuffle(category_questions)
-        for index in range(0, len(category_questions) - 1, 2):
-            pairs.append(
-                RoundQuestions(
-                    imposter_question=category_questions[index],
-                    non_impostor_question=category_questions[index + 1],
-                )
-            )
-    random.shuffle(pairs)
-    return pairs
 
 
 def record_answer(game: Game, username: str, round_number: int, image_key: UUID) -> Game:
@@ -63,43 +43,55 @@ def record_answer(game: Game, username: str, round_number: int, image_key: UUID)
     return updated
 
 
-def record_lobby_vote_count(game: Game, round_number: int, vote_count: int) -> Game:
-    """Mirror Lobby's vote count; Lobby remains the owner of individual votes."""
+def record_lobby_votes(game: Game, round_number: int, votes: dict[str, str]) -> Game:
+    """Mirror Lobby's votes and save the completed round result."""
     if game.round != round_number or game.state != GameState.VOTING:
         return game
     updated = game.model_copy(deep=True)
-    updated.num_votes = vote_count
-    if vote_count == len(game.usernames):
-        updated.state = GameState.ASSIGNING_ROLES
+    updated.num_votes = len(votes)
+    if set(votes) == set(game.usernames):
+        updated.state = GameState.FINISHED
+        updated.round_result = RoundResult(
+            impostor_username=game.impostor_username,
+            votes=votes.copy(),
+        )
     return updated
 
 
-def assign_next_round(game: Game, questions: RoundQuestions) -> Game:
-    if game.state != GameState.ASSIGNING_ROLES:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game is not assigning roles")
-    if not game.queued_round_questions or game.queued_round_questions[0] != questions:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Question pair is not reserved for this round")
+def prepare_next_round(game: Game, expected_round: int) -> Game:
+    if game.state != GameState.FINISHED or game.round != expected_round:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Round is not ready to reopen")
+    updated = game.model_copy(deep=True)
+    updated.state = GameState.WAITING_FOR_PLAYERS
+    updated.answer_image_keys = {}
+    updated.num_answers = 0
+    updated.num_votes = 0
+    updated.round_result = None
+    return updated
+
+
+def begin_next_round(
+    game: Game, questions: RoundQuestions, expected_round: int, usernames: list[str]
+) -> Game:
+    if game.state != GameState.WAITING_FOR_PLAYERS or game.round != expected_round:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Round is not ready to start")
+    players = sorted(set(username.lower() for username in usernames))
+    if len(players) < 2:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "At least two players are required")
     new_ids = {questions.imposter_question.id, questions.non_impostor_question.id}
     if len(new_ids) != 2 or new_ids.intersection(game.used_question_ids):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Question pair has already been used")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Questions have already been used")
 
     updated = game.model_copy(deep=True)
-    updated.queued_round_questions.pop(0)
     updated.round += 1
     updated.state = GameState.PENDING_ANSWERS
-    updated.impostor_username = secrets.choice(updated.usernames)
+    updated.usernames = players
+    updated.impostor_username = secrets.choice(players)
     updated.impostor_question = questions.imposter_question
     updated.non_impostor_question = questions.non_impostor_question
     updated.used_question_ids.extend(sorted(new_ids))
     updated.answer_image_keys = {}
     updated.num_answers = 0
     updated.num_votes = 0
-    return updated
-
-
-def finish_if_out_of_questions(game: Game) -> Game:
-    if game.state != GameState.ASSIGNING_ROLES or game.queued_round_questions:
-        return game
-    updated = game.model_copy(deep=True)
-    updated.state = GameState.FINISHED
+    updated.round_result = None
     return updated

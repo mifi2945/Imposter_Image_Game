@@ -56,6 +56,41 @@ kubectl -n orchestrator get pods,services
 kubectl -n files get pods,services
 ```
 
+## Orchestrator service account
+
+Accounts has `POST /create_service_account` and `POST /sign_in_service_account`.
+The first endpoint is localhost-only, so for a deployed Accounts service, call
+it *inside* the Accounts pod. Prepare a private JSON file outside this repository
+with `{"name":"accounts","password":"..."}` and a separate private
+text file containing the same password without a trailing newline. Then run:
+
+```bash
+kubectl -n accounts exec -i deployment/accounts-api -- python -c \
+  'import sys, urllib.request; request = urllib.request.Request("http://127.0.0.1:8000/create_service_account", data=sys.stdin.buffer.read(), headers={"Content-Type": "application/json"}, method="POST"); print(urllib.request.urlopen(request).status)' \
+  < /secure/path/orchestrator-account.json
+
+kubectl -n orchestrator create secret generic orchestrator-service-account \
+  --from-file=password=/secure/path/orchestrator-password.txt
+```
+
+Create the account only once. A 409 response means it already exists; the
+password must match the existing account. Keep both files out of Git.
+`OrchestratorApi/k8s/orchestrator-api.yaml` reads the `password` key from this
+Secret. Without it, the pod can start, but game start returns 503. After adding
+or changing the Secret, restart the Orchestrator deployment so its environment
+variable is refreshed:
+
+```bash
+kubectl -n orchestrator rollout restart deployment/orchestrator-api
+```
+
+For local Compose, set `ORCHESTRATOR_SERVICE_ACCOUNT_PASSWORD` to the same
+password.
+
+This Accounts API service account is a JWT identity for service-to-service API
+calls. It is separate from the Google or Kubernetes service account that grants
+a pod access to GCP resources.
+
 The Services use ClusterIP. From the repository root, run each command in a
 separate terminal and leave both running:
 

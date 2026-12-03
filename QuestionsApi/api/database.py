@@ -4,7 +4,7 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-from objects.question import Question
+from objects.question import Question, RoundQuestion
 
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -98,43 +98,39 @@ async def get_questions(category: str | None = None) -> list[Question]:
                 )
             return [Question(**row) for row in await cursor.fetchall()]
 
-async def get_random_question(category: str) -> Question | None:
+async def get_random_round_questions(excluded_ids: list[int]) -> RoundQuestion | None:
+    """Choose two unused questions from one category in a single database query."""
     async with await psycopg.AsyncConnection.connect(
         **_connection_parameters()
     ) as connection:
         async with connection.cursor(row_factory=dict_row) as cursor:
             await cursor.execute(
                 """
+                WITH category AS (
+                    SELECT category
+                    FROM questions
+                    WHERE NOT (id = ANY(%s::integer[]))
+                    GROUP BY category
+                    HAVING COUNT(*) >= 2
+                    ORDER BY RANDOM()
+                    LIMIT 1
+                )
                 SELECT id, category, question
                 FROM questions
-                WHERE category = %s
+                WHERE category = (SELECT category FROM category)
+                  AND NOT (id = ANY(%s::integer[]))
                 ORDER BY RANDOM()
-                LIMIT 1
+                LIMIT 2
                 """,
-                (category,),
+                (excluded_ids, excluded_ids),
             )
-            row = await cursor.fetchone()
-            if row is None:
-                return None
-            return Question(**row)
-
-async def get_random_category() -> str | None:
-    async with await psycopg.AsyncConnection.connect(
-        **_connection_parameters()
-    ) as connection:
-        async with connection.cursor() as cursor:
-            await cursor.execute(
-                """
-                SELECT category
-                FROM questions
-                ORDER BY RANDOM()
-                LIMIT 1
-                """
-            )
-            row = await cursor.fetchone()
-            if row is None:
-                return None
-            return row[0]
+            rows = await cursor.fetchall()
+    if len(rows) != 2:
+        return None
+    return RoundQuestion(
+        imposter_question=Question(**rows[0]),
+        non_impostor_question=Question(**rows[1]),
+    )
 
 
 async def delete_question(question_id: int) -> bool:
