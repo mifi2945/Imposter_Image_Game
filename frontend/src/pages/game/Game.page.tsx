@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { jwtDecode } from "jwt-decode";
 import { useDispatch } from "react-redux";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import {
     Alert,
     Badge,
@@ -31,6 +31,7 @@ function tokenHasAdminRole(token: string) {
 
 export function GamePage() {
     const { lobbyId = "" } = useParams();
+    const navigate = useNavigate();
     const game = useAppSelector((state) => state.game);
     const auth = useAppSelector((state) => state.auth);
     const dispatch = useDispatch<Dispatch>();
@@ -43,6 +44,8 @@ export function GamePage() {
     const [isUploadingAnswer, setIsUploadingAnswer] = useState(false);
     const [answerError, setAnswerError] = useState<string>();
     const [submittedAnswerRound, setSubmittedAnswerRound] = useState<number | null>(null);
+    const [isLeavingLobby, setIsLeavingLobby] = useState(false);
+    const [leaveError, setLeaveError] = useState<string>();
 
     useEffect(() => {
         dispatch(gameSlice.actions.reset());
@@ -188,20 +191,54 @@ export function GamePage() {
         }
     };
 
+    const leaveLobby = async () => {
+        if (!lobby || lobby.state !== "waiting_for_players") {
+            return;
+        }
+
+        setIsLeavingLobby(true);
+        setLeaveError(undefined);
+        try {
+            await lobbyHub.leaveLobby(lobbyId, auth.account.username);
+            dispatch(gameSlice.actions.reset());
+            void navigate("/lobbies", { replace: true });
+        } catch (error) {
+            setLeaveError(error instanceof Error ? error.message : "Unable to leave lobby.");
+        } finally {
+            setIsLeavingLobby(false);
+        }
+    };
+
     return (
         <Container component="main" size="md" py="xl">
             <Stack gap="lg">
                 {lobby && (
-                    <Group justify="space-between" align="flex-start">
+                    <Group justify="space-between" align="flex-start" wrap="wrap">
                         <div>
                             <Text size="sm" c="dimmed">
                                 Current lobby
                             </Text>
                             <Title order={2}>{lobby.info.name}</Title>
                         </div>
-                        <Badge size="lg" variant="light">
-                            Code: {lobby.code}
-                        </Badge>
+                        <Group gap="sm">
+                            <Badge size="lg" variant="light">
+                                Code: {lobby.code}
+                            </Badge>
+                            {lobby.state === "waiting_for_players" ? (
+                                <Button
+                                    color="red"
+                                    variant="light"
+                                    loading={isLeavingLobby}
+                                    onClick={() => void leaveLobby()}
+                                >
+                                    Leave lobby
+                                </Button>
+                            ) : (
+                                <Text size="sm" c="dimmed">
+                                    Leaving is unavailable after the game starts.
+                                </Text>
+                            )}
+                        </Group>
                     </Group>
                 )}
 
@@ -218,6 +255,11 @@ export function GamePage() {
                 {lobbyError && (
                     <Alert color="red" title="Unable to load lobby">
                         {lobbyError}
+                    </Alert>
+                )}
+                {leaveError && (
+                    <Alert color="red" title="Unable to leave lobby">
+                        {leaveError}
                     </Alert>
                 )}
                 {game.errorMessage && (
