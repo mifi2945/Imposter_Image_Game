@@ -1,6 +1,7 @@
+import { jwtDecode } from "jwt-decode";
+import { NavLink, useLocation } from "react-router-dom";
 import { Burger, Container, Divider, Drawer, Group, ScrollArea, Stack, Text } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { NavLink, useLocation } from "react-router-dom";
 import classes from "./SiteHeader.module.css";
 import { useAppSelector } from "~/hooks";
 import { AccountRole } from "~/models";
@@ -8,12 +9,18 @@ import { AccountRole } from "~/models";
 export function SiteHeader() {
     const [opened, { toggle, close }] = useDisclosure(false);
     const { pathname } = useLocation();
-    const { account } = useAppSelector((state) => state.auth);
+    const { accessToken, account } = useAppSelector((state) => state.auth);
     const hideNavigation = pathname === "/" || pathname === "/credentials";
+    let tokenRole = "";
+    try {
+        tokenRole = jwtDecode<{ role?: string }>(accessToken).role ?? "";
+    } catch {
+        tokenRole = "";
+    }
+    const isAdmin = account.role === AccountRole.Admin || tokenRole === "admin";
 
     const links = [
-        // TODO make this not always true
-        ...(true ? [{ to: "/admin", label: "Admin" }] : []),
+        ...(isAdmin ? [{ to: "/admin", label: "Admin" }] : []),
         { to: "/game", label: "Game" },
         { to: "/lobbies", label: "Lobbies" },
         { to: "/leaderboard", label: "Leaderboard" },

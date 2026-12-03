@@ -1,7 +1,5 @@
-import { TokenRequest, TokenResponse } from "./auth.hub";
 import { getServiceUrls } from "./service-urls";
 // API hub. This file contains helper functions which will make calling our api easier.
-import { tokenHelpers } from "~/helpers";
 import { type State, type Store } from "~/redux";
 
 class HttpError extends Error {
@@ -22,7 +20,7 @@ export interface RequestOptions {
     endpoint: string;
     method?: HttpMethod;
     authorization?: AuthorizationOption;
-    body?: object | string;
+    body?: object | string | FormData;
 }
 
 let lateBoundStore: Store | null;
@@ -39,40 +37,27 @@ function getStore() {
     return lateBoundStore;
 }
 
-async function getRefreshedTokens(refreshToken: string) {
-    // unfortunately we have to call this manually with fetch
-    // to avoid circular dependency
-    const response = await fetch(`${getServiceUrls().accounts}/auth/token`, {
-        method: "POST",
-        body: JSON.stringify({
-            refreshToken,
-        } as TokenRequest),
-    });
-
-    if (!response.ok) {
-        throw new HttpError(response.status, `Failed to refresh tokens: ${await response.text()}`);
-        // Note: if this fails, that means the refresh token is expired.
-        // The user should be brought to the sign in page since they have
-        // to sign in again to get a new token.
-    }
-
-    return (await response.json()) as TokenResponse;
+function isFormDataBody(body: RequestOptions["body"]): body is FormData {
+    return typeof FormData !== "undefined" && body instanceof FormData;
 }
 
-function buildHeaders(accessToken: string) {
+function buildHeaders(accessToken: string, body: RequestOptions["body"]) {
     return {
-        "Content-Type": "application/json",
+        ...(!isFormDataBody(body) && { "Content-Type": "application/json" }),
         ...(accessToken && { Authorization: `Bearer ${accessToken}` }),
     };
 }
 
-function buildBody(body: object | string | undefined) {
+function buildBody(body: RequestOptions["body"]) {
     switch (typeof body) {
         case "undefined":
             return undefined;
         case "string":
             return body;
         case "object":
+            if (isFormDataBody(body)) {
+                return body;
+            }
             return JSON.stringify(body);
     }
 }
@@ -88,29 +73,15 @@ export async function executeRequest(request: RequestOptions) {
     const url = `${baseUrl}${endpoint}`;
 
     let accessToken = "";
-    let refreshToken = "";
 
-    if (authorization == "Bearer") {
+    if (authorization === "Bearer") {
         const state = getStore().getState() as State;
         accessToken = state.auth.accessToken;
-        refreshToken = state.auth.refreshToken;
-
-        // TODO un comment me out lol
-        // if (tokenHelpers.isTokenExpired(accessToken)) {
-        //     const newTokens = await getRefreshedTokens(refreshToken);
-        //     accessToken = newTokens.accessToken;
-        //     refreshToken = newTokens.refreshToken;
-
-        //     getStore().dispatch({
-        //         type: "auth/setTokens",
-        //         payload: { accessToken, refreshToken },
-        //     });
-        // }
     }
 
     const response = await fetch(url, {
         method,
-        headers: buildHeaders(accessToken),
+        headers: buildHeaders(accessToken, body),
         body: buildBody(body),
     });
 

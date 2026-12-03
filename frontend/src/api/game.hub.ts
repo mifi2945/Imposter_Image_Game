@@ -16,6 +16,7 @@ export interface GameProgress {
     player_count: number;
     num_answers: number;
     num_votes: number;
+    answers?: Record<string, string> | null;
 }
 
 export interface GameStartResponse {
@@ -50,14 +51,5 @@ export async function getPlayerQuestion(lobbyId: string) {
     return send<PlayerQuestion>({
         baseUrl: getServiceUrls().orchestrator,
         endpoint: `/game/${encodeURIComponent(lobbyId)}/question`,
-    });
-}
-
-export async function submitVote(lobbyId: string, round: number, suspectUsername: string) {
-    return send<GameProgress>({
-        baseUrl: getServiceUrls().orchestrator,
-        endpoint: `/votes/${encodeURIComponent(lobbyId)}`,
-        method: "POST",
-        body: { round, suspect_username: suspectUsername },
     });
 }

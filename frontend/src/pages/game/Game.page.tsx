@@ -8,13 +8,15 @@ import {
     Button,
     Card,
     Container,
+    FileInput,
     Group,
+    Image,
     Select,
     Stack,
     Text,
     Title,
 } from "@mantine/core";
-import { lobbyHub } from "~/api";
+import { filesHub, lobbyHub } from "~/api";
 import { useAppSelector } from "~/hooks";
 import { AccountRole, type Lobby } from "~/models";
 import { gameSlice, type Dispatch } from "~/redux";
@@ -36,6 +38,11 @@ export function GamePage() {
     const [lobbyError, setLobbyError] = useState<string>();
     const [suspectUsername, setSuspectUsername] = useState<string | null>(null);
     const [submittedVoteRound, setSubmittedVoteRound] = useState<number | null>(null);
+    const [answerFile, setAnswerFile] = useState<File | null>(null);
+    const [answerPreviewUrl, setAnswerPreviewUrl] = useState<string | null>(null);
+    const [isUploadingAnswer, setIsUploadingAnswer] = useState(false);
+    const [answerError, setAnswerError] = useState<string>();
+    const [submittedAnswerRound, setSubmittedAnswerRound] = useState<number | null>(null);
 
     useEffect(() => {
         dispatch(gameSlice.actions.reset());
@@ -94,6 +101,23 @@ export function GamePage() {
         setSubmittedVoteRound(null);
     }, [game.progress?.round]);
 
+    useEffect(() => {
+        setAnswerFile(null);
+        setAnswerError(undefined);
+        setSubmittedAnswerRound(null);
+    }, [game.progress?.round]);
+
+    useEffect(() => {
+        if (!answerFile) {
+            setAnswerPreviewUrl(null);
+            return;
+        }
+
+        const previewUrl = URL.createObjectURL(answerFile);
+        setAnswerPreviewUrl(previewUrl);
+        return () => URL.revokeObjectURL(previewUrl);
+    }, [answerFile]);
+
     const progress = game.progress;
     const currentRound = progress?.round ?? lobby?.round ?? 0;
     const isHost = lobby?.info.host_username.toLowerCase() === auth.account.username.toLowerCase();
@@ -118,13 +142,44 @@ export function GamePage() {
         const result = await dispatch(
             gameSlice.actions.submitGameVote({
                 lobbyId,
-                round: progress.round,
                 suspectUsername,
             }),
         );
         if (gameSlice.actions.submitGameVote.fulfilled.match(result)) {
             setSubmittedVoteRound(progress.round);
         }
+    };
+
+    const submitAnswer = async () => {
+        if (!progress || !answerFile || !game.question) {
+            return;
+        }
+
+        setIsUploadingAnswer(true);
+        setAnswerError(undefined);
+        try {
+            await filesHub.uploadAnswerImage({
+                file: answerFile,
+                lobbyId,
+                round: progress.round,
+            });
+            setSubmittedAnswerRound(progress.round);
+            await dispatch(gameSlice.actions.getGameStatus(lobbyId));
+        } catch (error) {
+            setAnswerError(error instanceof Error ? error.message : "Unable to submit image.");
+        } finally {
+            setIsUploadingAnswer(false);
+        }
+    };
+
+    const selectAnswerFile = (file: File | null) => {
+        setAnswerError(undefined);
+        if (file && file.size > 10 * 1024 * 1024) {
+            setAnswerFile(null);
+            setAnswerError("Images must be 10 MiB or smaller.");
+            return;
+        }
+        setAnswerFile(file);
     };
 
     const startGame = async () => {
@@ -220,9 +275,43 @@ export function GamePage() {
                                 {progress.num_answers} of {progress.player_count} players have
                                 submitted an answer.
                             </Text>
-                            <Text size="sm" c="dimmed">
-                                Image answer submission is not connected yet.
-                            </Text>
+                            {game.question && (
+                                <>
+                                    <FileInput
+                                        label="Your image answer"
+                                        description="PNG, JPEG, or WebP. Maximum 10 MiB."
+                                        placeholder="Choose an image"
+                                        accept="image/png,image/jpeg,image/webp"
+                                        value={answerFile}
+                                        onChange={selectAnswerFile}
+                                        clearable
+                                        disabled={
+                                            isUploadingAnswer ||
+                                            submittedAnswerRound === progress.round
+                                        }
+                                    />
+                                    {answerPreviewUrl && (
+                                        <Image
+                                            src={answerPreviewUrl}
+                                            alt="Preview of your image answer"
+                                            h={280}
+                                            fit="contain"
+                                        />
+                                    )}
+                                    {answerError && <Alert color="red">{answerError}</Alert>}
+                                    {submittedAnswerRound === progress.round ? (
+                                        <Text c="green">Your answer has been submitted.</Text>
+                                    ) : (
+                                        <Button
+                                            onClick={() => void submitAnswer()}
+                                            disabled={!answerFile}
+                                            loading={isUploadingAnswer}
+                                        >
+                                            Submit image
+                                        </Button>
+                                    )}
+                                </>
+                            )}
                         </Stack>
                     </Card>
                 )}
@@ -235,6 +324,26 @@ export function GamePage() {
                     <Card withBorder radius="md" padding="lg">
                         <Stack gap="sm">
                             <Title order={2}>Vote for the impostor</Title>
+                            <Title order={3}>Submitted images</Title>
+                            {Object.entries(progress.answers ?? {}).length > 0 ? (
+                                Object.entries(progress.answers ?? {}).map(
+                                    ([username, imageKey]) => (
+                                        <Card key={username} withBorder radius="sm" padding="sm">
+                                            <Stack gap="xs">
+                                                <Text fw={600}>{username}</Text>
+                                                <Image
+                                                    src={filesHub.getAnswerImageUrl(imageKey)}
+                                                    alt={`${username}'s submitted answer`}
+                                                    h={280}
+                                                    fit="contain"
+                                                />
+                                            </Stack>
+                                        </Card>
+                                    ),
+                                )
+                            ) : (
+                                <Text c="dimmed">No submitted images are available.</Text>
+                            )}
                             <Text c="dimmed">
                                 {progress.num_votes} of {progress.player_count} votes submitted.
                             </Text>

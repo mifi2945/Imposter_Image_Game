@@ -22,13 +22,8 @@ export const getPlayerQuestion = createAsyncThunk(
 
 export const submitGameVote = createAsyncThunk(
     "game/submitVote",
-    async ({
-        lobbyId,
-        round,
-        suspectUsername,
-    }: {
-        lobbyId: string;
-        round: number;
-        suspectUsername: string;
-    }) => gameHub.submitVote(lobbyId, round, suspectUsername),
+    async ({ lobbyId, suspectUsername }: { lobbyId: string; suspectUsername: string }) => {
+        await lobbyHub.submitLobbyVote(lobbyId, suspectUsername);
+        return gameHub.getGameStatus(lobbyId);
+    },
 );

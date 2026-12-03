@@ -34,6 +34,21 @@ export async function joinLobby(id: string) {
     });
 }
 
+export interface LobbyVoteResponse {
+    username: string;
+    suspect_username: string;
+    round: number;
+}
+
+export async function submitLobbyVote(lobbyId: string, suspectUsername: string) {
+    const query = new URLSearchParams({ suspect_username: suspectUsername });
+    return send<LobbyVoteResponse>({
+        baseUrl: getServiceUrls().lobby,
+        endpoint: `/lobbies/${encodeURIComponent(lobbyId)}/vote?${query}`,
+        method: "POST",
+    });
+}
+
 export async function createLobby(body: NewLobbyRequestBody) {
     return send<Lobby>({
         baseUrl: getServiceUrls().lobby,

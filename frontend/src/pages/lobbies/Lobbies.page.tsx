@@ -27,6 +27,9 @@ export function LobbiesPage() {
     const [isPrivate, setIsPrivate] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
     const [createError, setCreateError] = useState<string>();
+    const [lobbyCode, setLobbyCode] = useState("");
+    const [isJoining, setIsJoining] = useState(false);
+    const [joinError, setJoinError] = useState<string>();
 
     useEffect(() => {
         getLobbies();
@@ -61,10 +64,74 @@ export function LobbiesPage() {
         }
     };
 
+    const joinLobbyWithCode = async (event: SubmitEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const code = lobbyCode.trim().toUpperCase();
+        if (!/^[A-Z]{5}$/.test(code)) {
+            setJoinError("Enter the five-letter lobby code.");
+            return;
+        }
+
+        setIsJoining(true);
+        setJoinError(undefined);
+        try {
+            const availableLobbies = await lobbyHub.getLobbies();
+            const lobby = availableLobbies.find(
+                (candidate) => candidate.code.toUpperCase() === code,
+            );
+            if (!lobby) {
+                setJoinError("No lobby found with that code.");
+                return;
+            }
+            if (lobby.state !== "waiting_for_players") {
+                setJoinError("That lobby has already started and is not accepting players.");
+                return;
+            }
+            if (
+                !lobby.usernames.some(
+                    (username) => username.toLowerCase() === account.username.toLowerCase(),
+                )
+            ) {
+                await lobbyHub.joinLobby(lobby.lobby_id);
+            }
+            void navigate(`/game/${encodeURIComponent(lobby.lobby_id)}`);
+        } catch (error) {
+            setJoinError(error instanceof Error ? error.message : "Unable to join lobby.");
+        } finally {
+            setIsJoining(false);
+        }
+    };
+
     return (
         <Container component="main" size="md" py="xl">
             <Stack gap="lg">
                 <Title order={1}>Lobbies</Title>
+
+                <Card withBorder radius="md" padding="lg">
+                    <form onSubmit={(event) => void joinLobbyWithCode(event)}>
+                        <Stack gap="sm">
+                            <Title order={2}>Join with a code</Title>
+                            <TextInput
+                                label="Lobby code"
+                                placeholder="ABCDE"
+                                value={lobbyCode}
+                                onChange={(event) =>
+                                    setLobbyCode(event.currentTarget.value.toUpperCase())
+                                }
+                                maxLength={5}
+                                required
+                            />
+                            {joinError && <Alert color="red">{joinError}</Alert>}
+                            <Button
+                                type="submit"
+                                loading={isJoining}
+                                disabled={!accessToken || !account.username}
+                            >
+                                Join lobby
+                            </Button>
+                        </Stack>
+                    </form>
+                </Card>
 
                 <Card withBorder radius="md" padding="lg">
                     <form onSubmit={(event) => void createLobby(event)}>
