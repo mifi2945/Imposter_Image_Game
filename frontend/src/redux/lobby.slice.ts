@@ -29,6 +29,9 @@ const slice = createSlice({
         setCurrentLobby(state, action: PayloadAction<Lobby | null>) {
             state.currentLobby = action.payload;
         },
+        removeLobby(state, action: PayloadAction<string>) {
+            state.lobbies = state.lobbies.filter((lobby) => lobby.lobby_id !== action.payload);
+        },
     },
     extraReducers: (builder) => {
         builder

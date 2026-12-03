@@ -14,11 +14,12 @@ import {
     Paper,
     Select,
     Stack,
+    Table,
     Text,
     Title,
 } from "@mantine/core";
-import { filesHub, lobbyHub } from "~/api";
 import { ChatPanel } from "~/components/ChatPanel/ChatPanel";
+import { filesHub, gameHub, lobbyHub } from "~/api";
 import { useAppSelector } from "~/hooks";
 import { AccountRole, type Lobby } from "~/models";
 import { gameSlice, type Dispatch } from "~/redux";
@@ -60,6 +61,8 @@ export function GamePage() {
     const [submittedAnswerRound, setSubmittedAnswerRound] = useState<number | null>(null);
     const [isLeavingLobby, setIsLeavingLobby] = useState(false);
     const [leaveError, setLeaveError] = useState<string>();
+    const [isResettingGame, setIsResettingGame] = useState(false);
+    const [resetGameError, setResetGameError] = useState<string>();
 
     useEffect(() => {
         dispatch(gameSlice.actions.reset());
@@ -139,8 +142,8 @@ export function GamePage() {
     const isAnswerDisabled = isUploadingAnswer || submittedAnswerRound === progress?.round;
     const currentRound = progress?.round ?? lobby?.round ?? 0;
     const isHost = lobby?.info.host_username.toLowerCase() === auth.account.username.toLowerCase();
-    const canStart =
-        isHost && (auth.account.role === AccountRole.Admin || tokenHasAdminRole(auth.accessToken));
+    const isAdmin = auth.account.role === AccountRole.Admin || tokenHasAdminRole(auth.accessToken);
+    const canStart = isHost && isAdmin;
     const phaseLabel = progress
         ? {
               assigning_roles: "Preparing round",
@@ -269,321 +272,416 @@ export function GamePage() {
         }
     };
 
+    const resetFinishedGame = async () => {
+        if (!isAdmin) {
+            return;
+        }
+
+        setIsResettingGame(true);
+        setResetGameError(undefined);
+        try {
+            await gameHub.resetFinishedGame(lobbyId);
+            dispatch(gameSlice.actions.reset());
+            setLobby((currentLobby) =>
+                currentLobby
+                    ? { ...currentLobby, state: "waiting_for_players", round: 0 }
+                    : currentLobby,
+            );
+        } catch (error) {
+            setResetGameError(
+                error instanceof Error ? error.message : "Unable to return the lobby to waiting.",
+            );
+        } finally {
+            setIsResettingGame(false);
+        }
+    };
+
     return (
         <Container component="main" size="xl" py="xl">
-            <Grid gutter="xl" align="start">
+            <Grid gap="xl" align="start">
                 <Grid.Col span={{ base: 12, lg: 8 }}>
                     <Stack gap="lg">
-                {lobby && (
-                    <Group justify="space-between" align="flex-start" wrap="wrap">
-                        <div>
-                            <Text size="sm" c="dimmed">
-                                Current lobby
-                            </Text>
-                            <Title order={2}>{lobby.info.name}</Title>
-                        </div>
-                        <Group gap="sm">
-                            <Badge size="lg" variant="light">
-                                Code: {lobby.code}
-                            </Badge>
-                            {lobby.state === "waiting_for_players" ? (
-                                <Button
-                                    color="red"
-                                    variant="light"
-                                    loading={isLeavingLobby}
-                                    onClick={() => void leaveLobby()}
-                                >
-                                    Leave lobby
-                                </Button>
-                            ) : (
-                                <Text size="sm" c="dimmed">
-                                    Leaving is unavailable after the game starts.
-                                </Text>
-                            )}
-                        </Group>
-                    </Group>
-                )}
-
-                <Group justify="space-between" align="center">
-                    <div>
-                        <Title order={1}>Game</Title>
-                        {currentRound > 0 && <Text c="dimmed">Round {currentRound}</Text>}
-                    </div>
-                    <Badge size="lg" variant="light">
-                        {phaseLabel}
-                    </Badge>
-                </Group>
-
-                {lobbyError && (
-                    <Alert color="red" title="Unable to load lobby">
-                        {lobbyError}
-                    </Alert>
-                )}
-                {leaveError && (
-                    <Alert color="red" title="Unable to leave lobby">
-                        {leaveError}
-                    </Alert>
-                )}
-                {game.errorMessage && (
-                    <Alert color="red" title="Game request failed">
-                        {game.errorMessage}
-                    </Alert>
-                )}
-
-                {!progress &&
-                    (lobby?.state === "waiting_for_players" || lobby?.state === "starting") && (
-                        <Card withBorder radius="md" padding="lg">
-                            <Stack gap="sm">
-                                <Text c="dimmed">
-                                    {lobby.usernames.length} players are in this lobby.
-                                </Text>
-                                {canStart && (
-                                    <Button
-                                        onClick={() => void startGame()}
-                                        loading={game.isStarting}
-                                    >
-                                        {lobby.state === "starting"
-                                            ? "Retry game start"
-                                            : "Start game"}
-                                    </Button>
-                                )}
-                                {isHost && !canStart && (
-                                    <Alert color="yellow" title="Game start unavailable">
-                                        The current game-start API requires the lobby host to have
-                                        an admin account.
-                                    </Alert>
-                                )}
-                            </Stack>
-                        </Card>
-                    )}
-
-                {lobby?.state === "starting" && !progress && !canStart && (
-                    <Text c="dimmed">Waiting for the game service to initialize.</Text>
-                )}
-
-                {progress?.state === "pending_answers" && (
-                    <Card withBorder radius="md" padding="lg">
-                        <Stack gap="sm">
-                            <Title order={2}>Your question</Title>
-                            {game.question ? (
-                                <>
+                        {lobby && (
+                            <Group justify="space-between" align="flex-start" wrap="wrap">
+                                <div>
                                     <Text size="sm" c="dimmed">
-                                        {game.question.question.category}
+                                        Current lobby
                                     </Text>
-                                    <Text>{game.question.question.question}</Text>
-                                </>
-                            ) : (
-                                <Text c="dimmed">Loading your private question...</Text>
-                            )}
-                            <Text c="dimmed">
-                                {progress.num_answers} of {progress.player_count} players have
-                                submitted an answer.
-                            </Text>
-                            {game.question && (
-                                <>
-                                    <Paper
-                                        withBorder
-                                        p="md"
-                                        radius="md"
-                                        role="button"
-                                        tabIndex={isAnswerDisabled ? -1 : 0}
-                                        aria-disabled={isAnswerDisabled}
-                                        aria-label={
-                                            answerFile
-                                                ? "Replace answer image"
-                                                : "Choose answer image"
-                                        }
-                                        onClick={() => {
-                                            if (!isAnswerDisabled) {
-                                                answerFileInputRef.current?.click();
-                                            }
-                                        }}
-                                        onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-                                            if (event.key === "Enter" || event.key === " ") {
-                                                event.preventDefault();
-                                                if (!isAnswerDisabled) {
-                                                    answerFileInputRef.current?.click();
-                                                }
-                                            }
-                                        }}
-                                        onDragOver={(event) => {
-                                            if (!isAnswerDisabled) {
-                                                event.preventDefault();
-                                                setIsAnswerDropActive(true);
-                                            }
-                                        }}
-                                        onDragLeave={handleAnswerDragLeave}
-                                        onDrop={handleAnswerDrop}
-                                        style={{
-                                            borderStyle: "dashed",
-                                            borderColor: isAnswerDropActive
-                                                ? "var(--mantine-color-blue-6)"
-                                                : undefined,
-                                            backgroundColor: isAnswerDropActive
-                                                ? "var(--mantine-color-blue-light)"
-                                                : undefined,
-                                            width: "100%",
-                                            textAlign: "center",
-                                            cursor: isAnswerDisabled ? "not-allowed" : "pointer",
-                                        }}
-                                    >
-                                        <Text ta="center">
-                                            {isAnswerDropActive
-                                                ? "Drop image to attach"
-                                                : "Click, drag, or paste an image here"}
-                                        </Text>
-                                    </Paper>
-                                    <input
-                                        ref={answerFileInputRef}
-                                        type="file"
-                                        accept="image/png,image/jpeg,image/webp"
-                                        hidden
-                                        tabIndex={-1}
-                                        aria-hidden="true"
-                                        onChange={(event) => {
-                                            selectAnswerFile(
-                                                event.currentTarget.files?.item(0) ?? null,
-                                            );
-                                            event.currentTarget.value = "";
-                                        }}
-                                    />
-                                    {answerFile && (
-                                        <Group justify="space-between">
-                                            <Text size="sm" truncate>
-                                                {answerFile.name}
-                                            </Text>
-                                            <Button
-                                                color="red"
-                                                variant="light"
-                                                disabled={isAnswerDisabled}
-                                                onClick={() => selectAnswerFile(null)}
-                                            >
-                                                Remove image
-                                            </Button>
-                                        </Group>
-                                    )}
-                                    {answerPreviewUrl && (
-                                        <Image
-                                            src={answerPreviewUrl}
-                                            alt="Preview of your image answer"
-                                            h={280}
-                                            fit="contain"
-                                        />
-                                    )}
-                                    {answerError && <Alert color="red">{answerError}</Alert>}
-                                    {submittedAnswerRound === progress.round ? (
-                                        <Text c="green">Your answer has been submitted.</Text>
-                                    ) : (
+                                    <Title order={2}>{lobby.info.name}</Title>
+                                </div>
+                                <Group gap="sm">
+                                    <Badge size="lg" variant="light">
+                                        Code: {lobby.code}
+                                    </Badge>
+                                    {lobby.state === "waiting_for_players" ? (
                                         <Button
-                                            onClick={() => void submitAnswer()}
-                                            disabled={!answerFile}
-                                            loading={isUploadingAnswer}
+                                            color="red"
+                                            variant="light"
+                                            loading={isLeavingLobby}
+                                            onClick={() => void leaveLobby()}
                                         >
-                                            Submit image
+                                            Leave lobby
                                         </Button>
-                                    )}
-                                </>
-                            )}
-                        </Stack>
-                    </Card>
-                )}
-
-                {progress?.state === "assigning_roles" && (
-                    <Text c="dimmed">The next round is being prepared.</Text>
-                )}
-
-                {progress?.state === "voting" && (
-                    <Card withBorder radius="md" padding="lg">
-                        <Stack gap="sm">
-                            <Title order={2}>Vote for the impostor</Title>
-                            {progress.actual_question && (
-                                <Card withBorder radius="sm" padding="sm">
-                                    <Stack gap="xs">
-                                        <Title order={3}>Actual question</Title>
+                                    ) : (
                                         <Text size="sm" c="dimmed">
-                                            {progress.actual_question.category}
-                                        </Text>
-                                        <Text>{progress.actual_question.question}</Text>
-                                    </Stack>
-                                </Card>
-                            )}
-                            <Title order={3}>Submitted images</Title>
-                            {Object.entries(progress.answers ?? {}).length > 0 ? (
-                                Object.entries(progress.answers ?? {}).map(
-                                    ([username, imageKey]) => (
-                                        <Card key={username} withBorder radius="sm" padding="sm">
-                                            <Stack gap="xs">
-                                                <Text fw={600}>{username}</Text>
-                                                <Image
-                                                    src={filesHub.getAnswerImageUrl(imageKey)}
-                                                    alt={`${username}'s submitted answer`}
-                                                    h={280}
-                                                    fit="contain"
-                                                />
-                                            </Stack>
-                                        </Card>
-                                    ),
-                                )
-                            ) : (
-                                <Text c="dimmed">No submitted images are available.</Text>
-                            )}
-                            <Text c="dimmed">
-                                {progress.num_votes} of {progress.player_count} votes submitted.
-                            </Text>
-                            <Select
-                                label="Suspect"
-                                placeholder="Choose a player"
-                                data={
-                                    lobby?.usernames
-                                        .filter(
-                                            (username) =>
-                                                username.toLowerCase() !==
-                                                auth.account.username.toLowerCase(),
-                                        )
-                                        .map((username) => ({
-                                            value: username,
-                                            label: username,
-                                        })) ?? []
-                                }
-                                value={suspectUsername}
-                                onChange={setSuspectUsername}
-                            />
-                            <Button
-                                onClick={() => void submitVote()}
-                                disabled={!suspectUsername}
-                                loading={game.isVoting}
-                            >
-                                {submittedVoteRound === progress.round
-                                    ? "Update vote"
-                                    : "Submit vote"}
-                            </Button>
-                        </Stack>
-                    </Card>
-                )}
-
-                {progress?.state === "finished" && (
-                    <Alert title="Game finished">
-                        Final scores and winners are not available from the game service yet.
-                    </Alert>
-                )}
-
-                {lobby && (
-                    <Stack gap="sm">
-                        <Title order={2}>Players</Title>
-                        {lobby.usernames.map((username) => (
-                            <Card key={username} withBorder radius="md" padding="sm">
-                                <Group justify="space-between">
-                                    <Text>{username}</Text>
-                                    {progress && (
-                                        <Text size="sm" c="dimmed">
-                                            In game
+                                            Leaving is unavailable after the game starts.
                                         </Text>
                                     )}
                                 </Group>
+                            </Group>
+                        )}
+
+                        <Group justify="space-between" align="center">
+                            <div>
+                                <Title order={1}>Game</Title>
+                                {currentRound > 0 && <Text c="dimmed">Round {currentRound}</Text>}
+                            </div>
+                            <Badge size="lg" variant="light">
+                                {phaseLabel}
+                            </Badge>
+                        </Group>
+
+                        {lobbyError && (
+                            <Alert color="red" title="Unable to load lobby">
+                                {lobbyError}
+                            </Alert>
+                        )}
+                        {leaveError && (
+                            <Alert color="red" title="Unable to leave lobby">
+                                {leaveError}
+                            </Alert>
+                        )}
+                        {game.errorMessage && (
+                            <Alert color="red" title="Game request failed">
+                                {game.errorMessage}
+                            </Alert>
+                        )}
+
+                        {!progress &&
+                            (lobby?.state === "waiting_for_players" ||
+                                lobby?.state === "starting") && (
+                                <Card withBorder radius="md" padding="lg">
+                                    <Stack gap="sm">
+                                        <Text c="dimmed">
+                                            {lobby.usernames.length} players are in this lobby.
+                                        </Text>
+                                        {canStart && (
+                                            <Button
+                                                onClick={() => void startGame()}
+                                                loading={game.isStarting}
+                                            >
+                                                {lobby.state === "starting"
+                                                    ? "Retry game start"
+                                                    : "Start game"}
+                                            </Button>
+                                        )}
+                                        {isHost && !canStart && (
+                                            <Alert color="yellow" title="Game start unavailable">
+                                                The current game-start API requires the lobby host
+                                                to have an admin account.
+                                            </Alert>
+                                        )}
+                                    </Stack>
+                                </Card>
+                            )}
+
+                        {lobby?.state === "starting" && !progress && !canStart && (
+                            <Text c="dimmed">Waiting for the game service to initialize.</Text>
+                        )}
+
+                        {progress?.state === "pending_answers" && (
+                            <Card withBorder radius="md" padding="lg">
+                                <Stack gap="sm">
+                                    <Title order={2}>Your question</Title>
+                                    {game.question ? (
+                                        <>
+                                            <Text size="sm" c="dimmed">
+                                                {game.question.question.category}
+                                            </Text>
+                                            <Text>{game.question.question.question}</Text>
+                                        </>
+                                    ) : (
+                                        <Text c="dimmed">Loading your private question...</Text>
+                                    )}
+                                    <Text c="dimmed">
+                                        {progress.num_answers} of {progress.player_count} players
+                                        have submitted an answer.
+                                    </Text>
+                                    {game.question && (
+                                        <>
+                                            <Paper
+                                                withBorder
+                                                p="md"
+                                                radius="md"
+                                                role="button"
+                                                tabIndex={isAnswerDisabled ? -1 : 0}
+                                                aria-disabled={isAnswerDisabled}
+                                                aria-label={
+                                                    answerFile
+                                                        ? "Replace answer image"
+                                                        : "Choose answer image"
+                                                }
+                                                onClick={() => {
+                                                    if (!isAnswerDisabled) {
+                                                        answerFileInputRef.current?.click();
+                                                    }
+                                                }}
+                                                onKeyDown={(
+                                                    event: KeyboardEvent<HTMLDivElement>,
+                                                ) => {
+                                                    if (
+                                                        event.key === "Enter" ||
+                                                        event.key === " "
+                                                    ) {
+                                                        event.preventDefault();
+                                                        if (!isAnswerDisabled) {
+                                                            answerFileInputRef.current?.click();
+                                                        }
+                                                    }
+                                                }}
+                                                onDragOver={(event) => {
+                                                    if (!isAnswerDisabled) {
+                                                        event.preventDefault();
+                                                        setIsAnswerDropActive(true);
+                                                    }
+                                                }}
+                                                onDragLeave={handleAnswerDragLeave}
+                                                onDrop={handleAnswerDrop}
+                                                style={{
+                                                    borderStyle: "dashed",
+                                                    borderColor: isAnswerDropActive
+                                                        ? "var(--mantine-color-blue-6)"
+                                                        : undefined,
+                                                    backgroundColor: isAnswerDropActive
+                                                        ? "var(--mantine-color-blue-light)"
+                                                        : undefined,
+                                                    width: "100%",
+                                                    textAlign: "center",
+                                                    cursor: isAnswerDisabled
+                                                        ? "not-allowed"
+                                                        : "pointer",
+                                                }}
+                                            >
+                                                <Text ta="center">
+                                                    {isAnswerDropActive
+                                                        ? "Drop image to attach"
+                                                        : "Click, drag, or paste an image here"}
+                                                </Text>
+                                            </Paper>
+                                            <input
+                                                ref={answerFileInputRef}
+                                                type="file"
+                                                accept="image/png,image/jpeg,image/webp"
+                                                hidden
+                                                tabIndex={-1}
+                                                aria-hidden="true"
+                                                onChange={(event) => {
+                                                    selectAnswerFile(
+                                                        event.currentTarget.files?.item(0) ?? null,
+                                                    );
+                                                    event.currentTarget.value = "";
+                                                }}
+                                            />
+                                            {answerFile && (
+                                                <Group justify="space-between">
+                                                    <Text size="sm" truncate>
+                                                        {answerFile.name}
+                                                    </Text>
+                                                    <Button
+                                                        color="red"
+                                                        variant="light"
+                                                        disabled={isAnswerDisabled}
+                                                        onClick={() => selectAnswerFile(null)}
+                                                    >
+                                                        Remove image
+                                                    </Button>
+                                                </Group>
+                                            )}
+                                            {answerPreviewUrl && (
+                                                <Image
+                                                    src={answerPreviewUrl}
+                                                    alt="Preview of your image answer"
+                                                    h={280}
+                                                    fit="contain"
+                                                />
+                                            )}
+                                            {answerError && (
+                                                <Alert color="red">{answerError}</Alert>
+                                            )}
+                                            {submittedAnswerRound === progress.round ? (
+                                                <Text c="green">
+                                                    Your answer has been submitted.
+                                                </Text>
+                                            ) : (
+                                                <Button
+                                                    onClick={() => void submitAnswer()}
+                                                    disabled={!answerFile}
+                                                    loading={isUploadingAnswer}
+                                                >
+                                                    Submit image
+                                                </Button>
+                                            )}
+                                        </>
+                                    )}
+                                </Stack>
                             </Card>
-                        ))}
-                    </Stack>
-                )}
+                        )}
+
+                        {progress?.state === "assigning_roles" && (
+                            <Text c="dimmed">The next round is being prepared.</Text>
+                        )}
+
+                        {progress?.state === "voting" && (
+                            <Card withBorder radius="md" padding="lg">
+                                <Stack gap="sm">
+                                    <Title order={2}>Vote for the impostor</Title>
+                                    {progress.actual_question && (
+                                        <Card withBorder radius="sm" padding="sm">
+                                            <Stack gap="xs">
+                                                <Title order={3}>Actual question</Title>
+                                                <Text size="sm" c="dimmed">
+                                                    {progress.actual_question.category}
+                                                </Text>
+                                                <Text>{progress.actual_question.question}</Text>
+                                            </Stack>
+                                        </Card>
+                                    )}
+                                    <Title order={3}>Submitted images</Title>
+                                    {Object.entries(progress.answers ?? {}).length > 0 ? (
+                                        Object.entries(progress.answers ?? {}).map(
+                                            ([username, imageKey]) => (
+                                                <Card
+                                                    key={username}
+                                                    withBorder
+                                                    radius="sm"
+                                                    padding="sm"
+                                                >
+                                                    <Stack gap="xs">
+                                                        <Text fw={600}>{username}</Text>
+                                                        <Image
+                                                            src={filesHub.getAnswerImageUrl(
+                                                                imageKey,
+                                                            )}
+                                                            alt={`${username}'s submitted answer`}
+                                                            h={280}
+                                                            fit="contain"
+                                                        />
+                                                    </Stack>
+                                                </Card>
+                                            ),
+                                        )
+                                    ) : (
+                                        <Text c="dimmed">No submitted images are available.</Text>
+                                    )}
+                                    <Text c="dimmed">
+                                        {progress.num_votes} of {progress.player_count} votes
+                                        submitted.
+                                    </Text>
+                                    <Select
+                                        label="Suspect"
+                                        placeholder="Choose a player"
+                                        data={
+                                            lobby?.usernames
+                                                .filter(
+                                                    (username) =>
+                                                        username.toLowerCase() !==
+                                                        auth.account.username.toLowerCase(),
+                                                )
+                                                .map((username) => ({
+                                                    value: username,
+                                                    label: username,
+                                                })) ?? []
+                                        }
+                                        value={suspectUsername}
+                                        onChange={setSuspectUsername}
+                                    />
+                                    <Button
+                                        onClick={() => void submitVote()}
+                                        disabled={!suspectUsername}
+                                        loading={game.isVoting}
+                                    >
+                                        {submittedVoteRound === progress.round
+                                            ? "Update vote"
+                                            : "Submit vote"}
+                                    </Button>
+                                </Stack>
+                            </Card>
+                        )}
+
+                        {progress?.state === "finished" && (
+                            <Card withBorder radius="md" padding="lg">
+                                <Stack gap="md">
+                                    <Title order={2}>Round result</Title>
+                                    {progress.round_result ? (
+                                        <>
+                                            <Text>
+                                                Impostor:{" "}
+                                                <Text span fw={700}>
+                                                    {progress.round_result.impostor_username}
+                                                </Text>
+                                            </Text>
+                                            {Object.keys(progress.round_result.votes).length > 0 ? (
+                                                <Table striped highlightOnHover>
+                                                    <Table.Thead>
+                                                        <Table.Tr>
+                                                            <Table.Th scope="col">Player</Table.Th>
+                                                            <Table.Th scope="col">
+                                                                Voted for
+                                                            </Table.Th>
+                                                        </Table.Tr>
+                                                    </Table.Thead>
+                                                    <Table.Tbody>
+                                                        {Object.entries(
+                                                            progress.round_result.votes,
+                                                        ).map(([voter, suspect]) => (
+                                                            <Table.Tr key={voter}>
+                                                                <Table.Td>{voter}</Table.Td>
+                                                                <Table.Td>{suspect}</Table.Td>
+                                                            </Table.Tr>
+                                                        ))}
+                                                    </Table.Tbody>
+                                                </Table>
+                                            ) : (
+                                                <Text c="dimmed">No votes were recorded.</Text>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <Text c="dimmed">Round results are not available.</Text>
+                                    )}
+                                    {resetGameError && (
+                                        <Alert color="red" title="Unable to return to lobby">
+                                            {resetGameError}
+                                        </Alert>
+                                    )}
+                                    {isAdmin && (
+                                        <Button
+                                            onClick={() => void resetFinishedGame()}
+                                            loading={isResettingGame}
+                                        >
+                                            Return to lobby
+                                        </Button>
+                                    )}
+                                </Stack>
+                            </Card>
+                        )}
+
+                        {lobby && (
+                            <Stack gap="sm">
+                                <Title order={2}>Players</Title>
+                                {lobby.usernames.map((username) => (
+                                    <Card key={username} withBorder radius="md" padding="sm">
+                                        <Group justify="space-between">
+                                            <Text>{username}</Text>
+                                            {progress && (
+                                                <Text size="sm" c="dimmed">
+                                                    In game
+                                                </Text>
+                                            )}
+                                        </Group>
+                                    </Card>
+                                ))}
+                            </Stack>
+                        )}
                     </Stack>
                 </Grid.Col>
                 {lobby && (

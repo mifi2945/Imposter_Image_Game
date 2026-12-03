@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Button, Container, Group, Stack, Table, Text, Title } from "@mantine/core";
+import { authHub } from "~/api";
 import { useActions, useAppSelector } from "~/hooks";
 import { AccountRole } from "~/models";
 import { authSlice } from "~/redux";
@@ -6,6 +8,18 @@ import { authSlice } from "~/redux";
 export function AccountPage() {
     const account = useAppSelector((state) => state.auth.account);
     const { reset } = useActions(authSlice.actions);
+    const [isSigningOut, setIsSigningOut] = useState(false);
+
+    const signOut = async () => {
+        setIsSigningOut(true);
+        try {
+            await authHub.logout();
+        } catch {
+            // Clear local auth even if the Accounts API cannot be reached.
+        } finally {
+            reset();
+        }
+    };
 
     return (
         <Container component="main" size="sm" py="xl">
@@ -17,7 +31,12 @@ export function AccountPage() {
                             Your account information
                         </Text>
                     </div>
-                    <Button color="red" variant="light" onClick={() => reset()}>
+                    <Button
+                        color="red"
+                        variant="light"
+                        loading={isSigningOut}
+                        onClick={() => void signOut()}
+                    >
                         Sign out
                     </Button>
                 </Group>

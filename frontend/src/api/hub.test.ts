@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { authHub } from "~/api";
 import { bindStore, send } from "./hub";
 import { authSlice, createStore } from "~/redux";
 
@@ -56,5 +57,31 @@ describe("authenticated API requests", () => {
         });
         expect(store.getState().auth.accessToken).toBe("renewed-access");
         expect(store.getState().auth.refreshToken).toBe("refresh-secret");
+    });
+
+    it("calls Accounts logout with the current access token", async () => {
+        const store = createStore();
+        store.dispatch(
+            authSlice.actions.signIn.fulfilled(
+                { accessToken: "active-access", refreshToken: "refresh-secret" },
+                "sign-in-request",
+                { username: "alice", password: "password" },
+            ),
+        );
+        bindStore(store);
+
+        const fetchMock = vi
+            .fn<typeof fetch>()
+            .mockResolvedValue(new Response(null, { status: 204 }));
+        vi.stubGlobal("fetch", fetchMock);
+
+        await authHub.logout();
+
+        expect(fetchMock).toHaveBeenCalledOnce();
+        expect(fetchMock.mock.calls[0][0]).toBe("http://127.0.0.1:8000/logout");
+        expect(fetchMock.mock.calls[0][1]?.method).toBe("GET");
+        expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({
+            Authorization: "Bearer active-access",
+        });
     });
 });

@@ -11,6 +11,15 @@ export async function getLobbies() {
     });
 }
 
+export async function deleteLobby(id: string) {
+    const query = new URLSearchParams({ lobby_id: id });
+    await executeRequest({
+        baseUrl: getServiceUrls().lobby,
+        endpoint: `/lobbies/?${query.toString()}`,
+        method: "DELETE",
+    });
+}
+
 export async function getLobby(id: string) {
     return send<Lobby>({
         baseUrl: getServiceUrls().lobby,

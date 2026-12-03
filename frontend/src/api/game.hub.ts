@@ -1,4 +1,4 @@
-import { send } from "./hub";
+import { executeRequest, send } from "./hub";
 import { getServiceUrls } from "./service-urls";
 import type { Question } from "~/models";
 
@@ -18,6 +18,12 @@ export interface GameProgress {
     num_votes: number;
     answers?: Record<string, string> | null;
     actual_question?: Question | null;
+    round_result?: RoundResult | null;
+}
+
+export interface RoundResult {
+    impostor_username: string;
+    votes: Record<string, string>;
 }
 
 export interface GameStartResponse {
@@ -52,5 +58,13 @@ export async function getPlayerQuestion(lobbyId: string) {
     return send<PlayerQuestion>({
         baseUrl: getServiceUrls().orchestrator,
         endpoint: `/game/${encodeURIComponent(lobbyId)}/question`,
+    });
+}
+
+export async function resetFinishedGame(lobbyId: string) {
+    await executeRequest({
+        baseUrl: getServiceUrls().orchestrator,
+        endpoint: `/game/${encodeURIComponent(lobbyId)}/next-round`,
+        method: "POST",
     });
 }
