@@ -75,15 +75,17 @@ export function CredentialsPage() {
                                 Sign up
                             </Button>
                         </Group>
-                        <Button
-                            type="submit"
-                            name="action"
-                            value="signUpAdmin"
-                            loading={isLoading}
-                            variant="light"
-                        >
-                            Sign up as admin
-                        </Button>
+                        {import.meta.env.DEV && (
+                            <Button
+                                type="submit"
+                                name="action"
+                                value="signUpAdmin"
+                                loading={isLoading}
+                                variant="light"
+                            >
+                                Sign up as admin
+                            </Button>
+                        )}
                     </Stack>
                 </form>
             </Stack>

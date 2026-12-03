@@ -33,39 +33,39 @@ spec:
     spec:
       serviceAccountName: "accounts-api"
       containers:
-      - name: "accounts-api"
-        image: "us-central1-docker.pkg.dev/impostor-image-game-514519/impostor-repo/accounts-api:latest"
-        ports:
-        - name: http
-          containerPort: 8000
-        env:
-        - name: PROJECT
-          value: impostor-image-game-514519
-        - name: ACCOUNTS_DB
-          value: accounts-api-db
-        - name: PRIVATE_KEY_PATH
-          value: /var/secrets/accounts/ec_private.pem
-        - name: PUBLIC_KEY_PATH
-          value: /var/secrets/accounts/ec_public.pem
-        - name: KEY_ALGORITHM
-          value: ES256
-        volumeMounts:
-        - name: accounts-api-keys
-          mountPath: /var/secrets/accounts
-          readOnly: true
-        readinessProbe:
-          httpGet:
-            path: /health
-            port: http
-          initialDelaySeconds: 2
-          periodSeconds: 180
+        - name: "accounts-api"
+          image: "us-central1-docker.pkg.dev/impostor-image-game-514519/impostor-repo/accounts-api:latest"
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: PROJECT
+              value: impostor-image-game-514519
+            - name: ACCOUNTS_DB
+              value: accounts-api-db
+            - name: PRIVATE_KEY_PATH
+              value: /var/secrets/accounts/ec_private.pem
+            - name: PUBLIC_KEY_PATH
+              value: /var/secrets/accounts/ec_public.pem
+            - name: KEY_ALGORITHM
+              value: ES256
+          volumeMounts:
+            - name: accounts-api-keys
+              mountPath: /var/secrets/accounts
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 180
       volumes:
-      - name: accounts-api-keys
-        csi:
-          driver: secrets-store-gke.csi.k8s.io
-          readOnly: true
-          volumeAttributes:
-            secretProviderClass: accounts-api-keys
+        - name: accounts-api-keys
+          csi:
+            driver: secrets-store-gke.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: accounts-api-keys
       nodeSelector:
         cloud.google.com/compute-class: "default"
 ---
@@ -84,12 +84,12 @@ spec:
   minReplicas: 1
   maxReplicas: 3
   metrics:
-  - type: "Resource"
-    resource:
-      name: "cpu"
-      target:
-        type: "Utilization"
-        averageUtilization: 90
+    - type: "Resource"
+      resource:
+        name: "cpu"
+        target:
+          type: "Utilization"
+          averageUtilization: 90
 ---
 apiVersion: "v1"
 kind: "Service"
@@ -100,13 +100,12 @@ metadata:
     app: "accounts-api"
 spec:
   ports:
-  - protocol: "TCP"
-    port: 8000
-    targetPort: 8000
+    - protocol: "TCP"
+      port: 8000
+      targetPort: 8000
   selector:
     app: "accounts-api"
-  type: "LoadBalancer"
-  loadBalancerIP: ""
+  type: "ClusterIP"
 ---
 apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
