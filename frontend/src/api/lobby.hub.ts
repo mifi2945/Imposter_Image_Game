@@ -34,6 +34,14 @@ export async function joinLobby(id: string) {
     });
 }
 
+export async function leaveLobby(id: string, username: string) {
+    await executeRequest({
+        baseUrl: getServiceUrls().lobby,
+        endpoint: `/lobbies/${encodeURIComponent(id)}/removePlayer/${encodeURIComponent(username)}`,
+        method: "DELETE",
+    });
+}
+
 export interface LobbyVoteResponse {
     username: string;
     suspect_username: string;
