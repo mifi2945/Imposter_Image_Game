@@ -8,7 +8,15 @@ class AccountsProxy(ServiceProxy):
     async def get_public_key(self) -> str:
         response = await self.client.get(f"{self.base_url}/public_key")
         response.raise_for_status()
-        return response.json()
+        payload = response.json()
+        if isinstance(payload, dict):
+            key = payload.get("key")
+            if not isinstance(key, str):
+                raise ValueError("Accounts public key payload is missing its PEM key")
+            return key
+        if not isinstance(payload, str):
+            raise ValueError("Accounts public key payload must be PEM text")
+        return payload
 
     async def award_points(self, username: str, points: int) -> None:
         """TODO: Accounts API does not yet expose an endpoint to award points."""
