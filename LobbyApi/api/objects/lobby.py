@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 
 class LobbyInfo(BaseModel):
-    """The configuration and info about the lobby: data that would be changed or read a low frequency"""
+    """The configuration and info about the lobby: data that would be changed or read at low frequency"""
     name: str
     host_username: str
     created_at: str

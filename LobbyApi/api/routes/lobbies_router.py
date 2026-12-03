@@ -5,6 +5,7 @@ from database import (
     create_lobby as create_lobby_record,
     get_lobbies as get_lobby_records,
     get_user_lobby_id,
+    delete_lobby as delete_lobby_record
 )
 from util.auth import AuthUser
 
@@ -51,3 +52,17 @@ async def create_lobby(body: LobbyInfo, user: AuthUser) -> Lobby:
     lobby_info = body.model_copy(update={"host_username": user.sub})
     _, lobby = create_lobby_record(lobby_info)
     return lobby
+
+@router.delete("/", responses={404: {"description": "Lobby not found"}})
+async def delete_lobby(lobby_id: str, auth: AuthUser = None) -> dict[str, str]:
+    if auth is None or auth.role not in ["service", "admin"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied",
+        )
+    if not delete_lobby_record(lobby_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Lobby not found",
+        )
+    return {"detail": "Lobby deleted successfully"}

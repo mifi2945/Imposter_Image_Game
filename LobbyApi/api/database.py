@@ -312,3 +312,32 @@ def get_lobbies() -> list[Lobby]:
             lobbies.append(lobby)
 
     return lobbies
+
+def delete_lobby(lobby_id: str) -> bool:
+    info_key = f"lobby:{lobby_id}:info"
+    code_key = f"lobby:{lobby_id}:code"
+    state_key = f"lobby:{lobby_id}:state"
+    players_key = f"lobby:{lobby_id}:players"
+    round_key = f"lobby:{lobby_id}:round"
+
+    client = _get_redis_client()
+    try:
+        usernames = client.smembers(players_key)
+        if not usernames:
+            return False
+
+        round_id = client.get(round_key)
+        votes_key = f"lobby:{lobby_id}:votes:{round_id}" if round_id is not None else None
+        pipe = client.pipeline()
+        pipe.delete(info_key, code_key, state_key, players_key, round_key)
+        if votes_key is not None:
+            pipe.delete(votes_key)
+        for username in usernames:
+            player_active_key = f"player:{username}:lobby"
+            if client.get(player_active_key) == lobby_id:
+                pipe.delete(player_active_key)
+        pipe.zrem("lobbies:open", lobby_id)
+        pipe.execute()
+        return True
+    finally:
+        client.close()
