@@ -22,6 +22,8 @@ spec:
           env:
             - name: REDIS_HOST
               value: redis
+            - name: ORCHESTRATOR_API_URL
+              value: "http://orchestrator-api.orchestrator.svc.cluster.local"
             - name: REDIS_PORT
               value: "6379"
             - name: JWT_PUBLIC_KEY_PATH

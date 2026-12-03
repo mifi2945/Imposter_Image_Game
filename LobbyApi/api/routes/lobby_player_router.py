@@ -1,4 +1,7 @@
-from fastapi import APIRouter, HTTPException, status
+import os
+
+import httpx
+from fastapi import APIRouter, Header, HTTPException, status
 
 from database import (
     add_lobby_player,
@@ -59,7 +62,7 @@ async def join_lobby(lobby_id: str, user: AuthUser) -> None:
         404: {"description": "Lobby not found"},
     },
 )
-async def start_game(lobby_id: str, user: AuthUser) -> None:
+async def start_game(lobby_id: str, user: AuthUser, authorization: str = Header()) -> None:
     lobby = get_lobby_record(lobby_id)
     if lobby is None:
         raise HTTPException(
@@ -71,17 +74,36 @@ async def start_game(lobby_id: str, user: AuthUser) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the lobby owner can start the game",
         )
-    if lobby.state != "waiting_for_players":
+    if lobby.state not in ("waiting_for_players", "starting", "pending_answers"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Lobby is not waiting for players",
         )
-    if not set_lobby_state(lobby_id, "starting"):
+    base_url = os.getenv("ORCHESTRATOR_API_URL")
+    if not base_url:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Orchestrator URL is not configured")
+    if lobby.state == "waiting_for_players" and not set_lobby_state(lobby_id, "starting"):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Lobby not found",
         )
-    # TODO: Send event to the orchestrator
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(
+                f"{base_url.rstrip('/')}/game/startGame/{lobby_id}",
+                headers={"Authorization": authorization},
+            )
+            response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code < 500 and lobby.state == "waiting_for_players":
+            set_lobby_state(lobby_id, "waiting_for_players")
+        try:
+            detail = exc.response.json().get("detail", "Orchestrator could not start the game")
+        except ValueError:
+            detail = "Orchestrator could not start the game"
+        raise HTTPException(exc.response.status_code, detail) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Orchestrator unavailable") from exc
 
 
 @router.delete(
@@ -161,6 +183,19 @@ async def vote(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Lobby is no longer accepting votes",
         )
+
+    base_url = os.getenv("ORCHESTRATOR_API_URL")
+    if not base_url:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Orchestrator URL is not configured")
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(
+                f"{base_url.rstrip('/')}/votes/{lobby_id}/advance",
+                params={"round": round_id},
+            )
+            response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Vote saved but Orchestrator notification failed; retry the vote") from exc
 
     return {
         "username": user.sub,

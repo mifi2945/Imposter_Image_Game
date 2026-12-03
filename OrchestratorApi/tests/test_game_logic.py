@@ -9,7 +9,7 @@ from api.game_logic import (
     assign_next_round,
     finish_if_out_of_questions,
     record_answer,
-    record_vote,
+    record_lobby_vote_count,
     reserve_question_pairs,
 )
 from api.models import Game, GameState, Question, RoundQuestions
@@ -46,10 +46,10 @@ def test_answers_and_votes_count_once_and_advance_state():
     game = record_answer(game, "bob", 1, bob_image)
     assert (game.num_answers, game.state) == (2, GameState.VOTING)
 
-    game = record_vote(game, "alice", 1, "bob")
+    game = record_lobby_vote_count(game, 1, 1)
     assert (game.num_votes, game.state) == (1, GameState.VOTING)
-    assert record_vote(game, "alice", 1, "bob") == game
-    game = record_vote(game, "bob", 1, "alice")
+    assert record_lobby_vote_count(game, 0, 2) == game
+    game = record_lobby_vote_count(game, 1, 2)
     assert (game.num_votes, game.state) == (2, GameState.ASSIGNING_ROLES)
 
     with pytest.raises(HTTPException) as reused:
@@ -73,7 +73,7 @@ def test_answers_and_votes_count_once_and_advance_state():
     assert next_game.state == GameState.PENDING_ANSWERS
     assert next_game.used_question_ids == [1, 2, 3, 4]
     assert next_game.num_answers == next_game.num_votes == 0
-    assert next_game.answer_image_keys == next_game.votes == {}
+    assert next_game.answer_image_keys == {}
     assert game.state == GameState.ASSIGNING_ROLES
 
 

@@ -2,8 +2,8 @@
 
 FastAPI service backed by the private Cloud Storage bucket
 `impostor-image-game-514519-images`. `GET /` reports health. `POST /files/`
-uploads a PNG, JPEG, or WebP image as multipart form data (`file`, `user_id`,
-`lobby_id`) and returns `{"image_key": "..."}`. `GET /files/{image_key}` downloads
+uploads a PNG, JPEG, or WebP image as multipart form data (`file`, `lobby_id`,
+`round`) with the player's `Authorization: Bearer ...` header and returns `{"image_key": "..."}`. `GET /files/{image_key}` downloads
 it; `DELETE /files/{image_key}` removes it. Images are limited to 10 MiB.
 
 From this directory:
@@ -59,9 +59,8 @@ The service owns its `pyproject.toml` and `uv.lock`. Its Dockerfile uses Python
 
 In GKE, the Deployment supplies `ORCHESTRATOR_API_URL` with Orchestrator's
 internal Kubernetes DNS name. After storing an image, Files calls Orchestrator's
-`POST /game/upload` with a snake_case `UploadEvent`. That endpoint currently
-returns 501, so uploads will fail at the notification step until it is
-implemented. The Files API stores `user_id` and `lobby_id` as object metadata;
+`POST /game/upload` with the image key, lobby ID, round, and player's bearer token.
+Orchestrator verifies the token and records the answer for that player. The Files API stores `lobby_id` and `round` as object metadata;
 it does not yet list by lobby or validate image contents beyond MIME type and
 size. Add authentication before exposing write or delete endpoints outside the
 cluster.

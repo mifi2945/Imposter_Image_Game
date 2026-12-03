@@ -9,8 +9,8 @@ class UploadEvent(BaseModel):
     """Payload accepted by Orchestrator's POST /game/upload endpoint."""
 
     image_key: UUID
-    user_id: int
-    lobby_id: int
+    lobby_id: str
+    round: int
 
 
 class UploadedImage(BaseModel):

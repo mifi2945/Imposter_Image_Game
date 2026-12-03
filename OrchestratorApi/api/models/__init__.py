@@ -41,7 +41,6 @@ class Game(BaseModel):
     num_answers: int = 0
     num_votes: int = 0
     answer_image_keys: dict[str, UUID] = Field(default_factory=dict)
-    votes: dict[str, str] = Field(default_factory=dict)
     used_question_ids: list[int] = Field(default_factory=list)
     queued_round_questions: list[RoundQuestions] = Field(default_factory=list)
 
@@ -75,11 +74,6 @@ class AnswerSubmission(BaseModel):
     image_key: UUID
 
 
-class VoteSubmission(BaseModel):
-    round: int
-    suspect_username: str
-
-
 class GameProgress(BaseModel):
     lobby_id: str
     round: int
@@ -91,5 +85,5 @@ class GameProgress(BaseModel):
 
 class UploadEvent(BaseModel):
     image_key: UUID
-    user_id: int
-    lobby_id: int
+    lobby_id: str
+    round: int

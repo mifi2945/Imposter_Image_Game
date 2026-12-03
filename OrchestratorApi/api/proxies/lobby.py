@@ -10,6 +10,19 @@ class LobbyProxy(ServiceProxy):
         response.raise_for_status()
         return response.json()
 
+    async def set_state(self, lobby_id: str, state: str) -> None:
+        response = await self.client.put(f"{self.base_url}/lobbies/{lobby_id}/state", json={"state": state})
+        response.raise_for_status()
+
+    async def set_round(self, lobby_id: str, round_number: int) -> None:
+        response = await self.client.put(f"{self.base_url}/lobbies/{lobby_id}/round", json={"round": round_number})
+        response.raise_for_status()
+
+    async def get_votes(self, lobby_id: str, round_number: int) -> dict[str, str]:
+        response = await self.client.get(f"{self.base_url}/lobbies/{lobby_id}/votes/{round_number}")
+        response.raise_for_status()
+        return response.json()
+
 def get_lobby_proxy(request: Request) -> LobbyProxy:
     settings: Settings = request.app.state.settings
     if not settings.lobby_api_url:

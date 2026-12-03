@@ -20,8 +20,8 @@ class FakeStore:
     def __init__(self):
         self.images = {}
 
-    def upload(self, image_key, data, content_type, user_id, lobby_id):
-        self.images[image_key] = (data, content_type, user_id, lobby_id)
+    def upload(self, image_key, data, content_type, lobby_id, round_number):
+        self.images[image_key] = (data, content_type, lobby_id, round_number)
 
     def download(self, image_key):
         if image_key not in self.images:
@@ -39,8 +39,8 @@ class FakeOrchestratorProxy:
     def __init__(self):
         self.events = []
 
-    async def notify_upload(self, event):
-        self.events.append(event)
+    async def notify_upload(self, event, authorization):
+        self.events.append((event, authorization))
 
 
 @pytest.fixture
@@ -61,13 +61,14 @@ def test_upload_download_and_delete(client_and_store):
     client, store, proxy = client_and_store
     response = client.post(
         "/files/",
-        data={"user_id": "7", "lobby_id": "12"},
+        data={"lobby_id": "abcd1234", "round": "1"},
+        headers={"Authorization": "Bearer player-token"},
         files={"file": ("picture.png", b"image bytes", "image/png")},
     )
     assert response.status_code == 201
     image_key = UUID(response.json()["image_key"])
-    assert store.images[image_key] == (b"image bytes", "image/png", 7, 12)
-    assert proxy.events == [UploadEvent(image_key=image_key, user_id=7, lobby_id=12)]
+    assert store.images[image_key] == (b"image bytes", "image/png", "abcd1234", 1)
+    assert proxy.events == [(UploadEvent(image_key=image_key, lobby_id="abcd1234", round=1), "Bearer player-token")]
 
     downloaded = client.get(f"/files/{image_key}")
     assert downloaded.status_code == 200
@@ -81,21 +82,24 @@ def test_upload_download_and_delete(client_and_store):
 
 def test_upload_rejects_invalid_type_and_oversize(client_and_store):
     client, store, proxy = client_and_store
-    fields = {"user_id": "7", "lobby_id": "12"}
+    fields = {"lobby_id": "abcd1234", "round": "1"}
+    headers = {"Authorization": "Bearer player-token"}
     assert client.post(
         "/files/",
-        data={"userId": "7", "lobbyId": "12"},
+        data={"lobbyId": "abcd1234", "round": "1"},
+        headers=headers,
         files={"file": ("picture.png", b"image", "image/png")},
     ).status_code == 422
     assert client.post(
-        "/files/", data=fields, files={"file": ("file.txt", b"text", "text/plain")}
+        "/files/", data=fields, headers=headers, files={"file": ("file.txt", b"text", "text/plain")}
     ).status_code == 415
     assert client.post(
-        "/files/", data=fields, files={"file": ("empty.png", b"", "image/png")}
+        "/files/", data=fields, headers=headers, files={"file": ("empty.png", b"", "image/png")}
     ).status_code == 400
     assert client.post(
         "/files/",
         data=fields,
+        headers=headers,
         files={"file": ("huge.png", b"x" * (MAX_IMAGE_BYTES + 1), "image/png")},
     ).status_code == 413
     assert not store.images
@@ -122,12 +126,12 @@ def test_gcs_adapter_uses_private_uuid_object_and_upload_metadata():
     fake_client = FakeClient()
     store = ImageStore("test-bucket", client=fake_client)
     image_key = UUID("12345678-1234-1234-1234-123456789abc")
-    store.upload(image_key, b"data", "image/png", user_id=7, lobby_id=12)
+    store.upload(image_key, b"data", "image/png", lobby_id="abcd1234", round_number=1)
 
     assert fake_client.bucket_name == "test-bucket"
     assert fake_client.created_bucket.name == f"images/{image_key}"
     assert fake_client.created_bucket.created_blob.metadata == {
-        "user_id": "7", "lobby_id": "12"
+        "lobby_id": "abcd1234", "round": "1"
     }
     assert fake_client.created_bucket.created_blob.upload == (
         b"data", {"content_type": "image/png", "if_generation_match": 0}
@@ -151,9 +155,10 @@ def test_orchestrator_proxy_uses_shared_client_and_upload_event_contract():
             await proxy.notify_upload(
                 UploadEvent(
                     image_key=UUID("12345678-1234-1234-1234-123456789abc"),
-                    user_id=7,
-                    lobby_id=12,
-                )
+                    lobby_id="abcd1234",
+                    round=1,
+                ),
+                "Bearer player-token",
             )
 
     asyncio.run(send_event())
@@ -162,6 +167,7 @@ def test_orchestrator_proxy_uses_shared_client_and_upload_event_contract():
     assert str(requests[0].url) == "http://orchestrator.local/game/upload"
     assert json.loads(requests[0].content) == {
         "image_key": "12345678-1234-1234-1234-123456789abc",
-        "user_id": 7,
-        "lobby_id": 12,
+        "lobby_id": "abcd1234",
+        "round": 1,
     }
+    assert requests[0].headers["authorization"] == "Bearer player-token"

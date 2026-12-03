@@ -1,8 +1,8 @@
 # Orchestrator API
 
 FastAPI service for coordinating game rounds. `GET /` is a health endpoint; the
-message, legacy upload, answer, and vote handlers remain 501 stubs. `POST /game/upload` accepts
-`image_key`, `user_id`, and `lobby_id` in its JSON body.
+legacy answer/vote handlers remain stubs. `POST /game/upload` accepts
+`image_key`, `lobby_id`, and `round` with the player's bearer token.
 
 From this directory:
 
@@ -31,17 +31,19 @@ Deployment supplies the first four using internal Kubernetes DNS names. Chat
 has no Kubernetes Service or message endpoint yet, so its proxy remains an
 explicit stub and `CHAT_API_URL` is not configured in GKE. The Accounts points
 proxy still awaits its request contract. Set `REDIS_URL` for game state storage.
-After Lobby's `POST /lobbies/{lobby_id}/start` marks a lobby as `starting`,
-Orchestrator's `POST /game/startGame/{lobby_id}` verifies the host, requests the
+Lobby's `POST /lobbies/{lobby_id}/start` marks a lobby as `starting` and calls
+Orchestrator's `POST /game/startGame/{lobby_id}` with the host's token. Orchestrator verifies the host, requests the
 question pair, chooses one impostor, and stores the assignment privately in
 Redis. Players can fetch only their own assignment from authenticated
 `GET /game/{lobby_id}/question`.
 
-Players submit an uploaded image key through authenticated
-`POST /game/{lobby_id}/answer` with `{"round": 1, "image_key": "..."}`.
+Players upload directly to Files with multipart fields `file`, `lobby_id`, and
+`round` plus their bearer token. Files notifies Orchestrator after storage.
+The authenticated `POST /game/{lobby_id}/answer` route also accepts an image key directly.
 Each player counts once per round. When everyone has answered, the game state
-becomes `voting`. Players then call authenticated `POST /votes/{lobby_id}` with
-`{"round": 1, "suspect_username": "..."}`. After all players vote, the
+becomes `voting`, and Orchestrator updates Lobby's state. Players then vote through Lobby's
+`POST /lobbies/{lobby_id}/vote`. Lobby stores each vote and notifies Orchestrator,
+which reads Lobby's vote map. After all players vote, the
 game briefly enters `assigning_roles` and automatically starts the next round.
 `GET /game/{lobby_id}/status` exposes round, state, player count, and the two
 submission counts without exposing roles or questions. At start, Orchestrator
@@ -50,13 +52,15 @@ later rounds never reuse a question. When no pairs remain, the game becomes
 `finished`. Questions added after the game starts are available to future
 games, not this game's reserved queue.
 
-**The normal player start flow is not wired yet.** Questions' existing
+**Regular hosts still cannot start a game.** Questions' existing
 `GET /questions/round` requires an admin JWT. Orchestrator currently forwards
 the caller's JWT to that route, so an admin who is also the lobby host can
 exercise the Orchestrator start endpoint, but a regular host receives 501.
-Lobby does not call Orchestrator or mirror later game states yet. The Files
-upload event is also not connected to answer counting: a player must submit
-the returned image key to Orchestrator separately.
+Lobby forwards the host's token, so a regular host receives an Orchestrator
+error until Questions provides a service-authorized round endpoint. Lobby's
+start route can be retried after a failed call. Lobby's internal state, round,
+and vote-read routes are currently unauthenticated and should be secured before
+exposure outside the cluster.
 The Orchestrator manifest applies its own Redis StatefulSet; local runs need
 Redis available at `REDIS_URL`. Browser clients need a reachable Orchestrator
 URL and `CORS_ORIGINS` set to the frontend origin.

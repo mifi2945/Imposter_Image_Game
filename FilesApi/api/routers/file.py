@@ -1,7 +1,8 @@
 import logging
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+import httpx
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from google.api_core.exceptions import GoogleAPICallError, NotFound
@@ -23,8 +24,9 @@ router = APIRouter(prefix="/files", tags=["Files"])
 @router.post("/", response_model=UploadedImage, status_code=status.HTTP_201_CREATED)
 async def upload_image(
     file: UploadFile = File(),
-    user_id: int = Form(),
-    lobby_id: int = Form(),
+    lobby_id: str = Form(),
+    round: int = Form(ge=1),
+    authorization: str = Header(),
     store: ImageStore = Depends(get_image_store),
     orchestrator_proxy: OrchestratorProxy = Depends(get_orchestrator_proxy),
 ):
@@ -41,19 +43,26 @@ async def upload_image(
     image_key = uuid4()
     try:
         await run_in_threadpool(
-            store.upload, image_key, data, file.content_type, user_id, lobby_id
+            store.upload, image_key, data, file.content_type, lobby_id, round
         )
     except GoogleAPICallError:
         logger.exception("Could not upload image %s", image_key)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Image storage unavailable") from None
 
-    await orchestrator_proxy.notify_upload(
-        UploadEvent(
-            image_key=image_key,
-            user_id=user_id,
-            lobby_id=lobby_id,
+    try:
+        await orchestrator_proxy.notify_upload(
+            UploadEvent(image_key=image_key, lobby_id=lobby_id, round=round), authorization
         )
-    )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code < 500:
+            try:
+                await run_in_threadpool(store.delete, image_key)
+            except GoogleAPICallError:
+                logger.exception("Could not remove rejected image %s", image_key)
+            raise HTTPException(exc.response.status_code, "Orchestrator rejected the upload") from exc
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Orchestrator notification failed") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Orchestrator unavailable") from exc
     return UploadedImage(image_key=image_key)
 
 

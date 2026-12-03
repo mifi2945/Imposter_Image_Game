@@ -18,11 +18,11 @@ class ImageStore:
         image_key: UUID,
         data: bytes,
         content_type: str,
-        user_id: int,
-        lobby_id: int,
+        lobby_id: str,
+        round_number: int,
     ) -> None:
         blob = self.bucket.blob(self.object_name(image_key))
-        blob.metadata = {"user_id": str(user_id), "lobby_id": str(lobby_id)}
+        blob.metadata = {"lobby_id": lobby_id, "round": str(round_number)}
         blob.upload_from_string(
             data,
             content_type=content_type,
