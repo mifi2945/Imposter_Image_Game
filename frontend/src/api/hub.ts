@@ -24,6 +24,7 @@ export interface RequestOptions {
 }
 
 let lateBoundStore: Store | null;
+let refreshPromise: Promise<string> | null = null;
 
 export function bindStore(store: Store) {
     lateBoundStore = store;
@@ -62,6 +63,59 @@ function buildBody(body: RequestOptions["body"]) {
     }
 }
 
+export async function requestRefreshedAccessToken(username: string, refreshToken: string) {
+    const response = await fetch(`${getServiceUrls().accounts}/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, refresh_token: refreshToken }),
+    });
+
+    if (!response.ok) {
+        throw new HttpError(response.status, await response.text());
+    }
+
+    const payload = (await response.json()) as { access_token?: unknown };
+    if (typeof payload.access_token !== "string" || payload.access_token.length === 0) {
+        throw new HttpError(502, "Accounts service returned an invalid refresh response");
+    }
+
+    return payload.access_token;
+}
+
+async function getReplacementAccessToken(store: Store, failedAccessToken: string) {
+    const auth = (store.getState() as State).auth;
+    if (auth.accessToken && auth.accessToken !== failedAccessToken) {
+        return auth.accessToken;
+    }
+
+    if (!auth.account.username || !auth.refreshToken) {
+        store.dispatch({ type: "auth/reset" });
+        throw new HttpError(401, "Authentication required");
+    }
+
+    if (!refreshPromise) {
+        const { username } = auth.account;
+        const { refreshToken } = auth;
+        refreshPromise = requestRefreshedAccessToken(username, refreshToken)
+            .then((accessToken) => {
+                store.dispatch({
+                    type: "auth/setTokens",
+                    payload: { accessToken, refreshToken },
+                });
+                return accessToken;
+            })
+            .catch((error: unknown) => {
+                store.dispatch({ type: "auth/reset" });
+                throw error;
+            })
+            .finally(() => {
+                refreshPromise = null;
+            });
+    }
+
+    return refreshPromise;
+}
+
 export async function executeRequest(request: RequestOptions) {
     const {
         baseUrl = getServiceUrls().accounts,
@@ -79,11 +133,21 @@ export async function executeRequest(request: RequestOptions) {
         accessToken = state.auth.accessToken;
     }
 
-    const response = await fetch(url, {
+    let response = await fetch(url, {
         method,
         headers: buildHeaders(accessToken, body),
         body: buildBody(body),
     });
+
+    if (response.status === 401 && authorization === "Bearer") {
+        const store = getStore();
+        const replacementAccessToken = await getReplacementAccessToken(store, accessToken);
+        response = await fetch(url, {
+            method,
+            headers: buildHeaders(replacementAccessToken, body),
+            body: buildBody(body),
+        });
+    }
 
     if (!response.ok) {
         throw new HttpError(response.status, await response.text());

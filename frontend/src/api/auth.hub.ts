@@ -1,4 +1,4 @@
-import { send } from "./hub";
+import { requestRefreshedAccessToken, send } from "./hub";
 import { getServiceUrls } from "./service-urls";
 
 interface AccountsTokenResponse {
@@ -72,20 +72,16 @@ export async function signIn(request: SignInRequest) {
 }
 
 export interface TokenRequest {
+    username: string;
     refreshToken: string;
 }
 
 export interface TokenResponse {
     accessToken: string;
-    refreshToken: string;
 }
 
 export async function exchangeRefreshToken(request: TokenRequest) {
-    return send<TokenResponse>({
-        baseUrl: getServiceUrls().accounts,
-        endpoint: "/auth/token",
-        method: "POST",
-        authorization: "None",
-        body: request,
-    });
+    return {
+        accessToken: await requestRefreshedAccessToken(request.username, request.refreshToken),
+    } satisfies TokenResponse;
 }

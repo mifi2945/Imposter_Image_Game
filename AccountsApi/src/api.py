@@ -7,6 +7,7 @@ import os
 import datetime
 
 from .type import *
+from .auth import verify_authenticated_token
 from .pw_access import hash_password, verify_password
 from .token_access import Token
 
@@ -31,10 +32,14 @@ SERVICE_COLLECTION = "service_accounts"
 
 def verify_localhost(request: Request):
     client_host = request.client.host if request.client else None
-    if client_host not in LOCALHOST_IPS:
+    local_emulator = (
+        os.environ.get("PROJECT") == "local-dev"
+        and bool(os.environ.get("FIRESTORE_EMULATOR_HOST"))
+    )
+    if client_host not in LOCALHOST_IPS and not local_emulator:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access restricted to localhost"
+            detail="Admin signup is only available to localhost or the local emulator stack"
         )
 
 def verify_service_account(credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)):
@@ -208,7 +213,7 @@ async def sign_up_admin(account: Account):
     return {"access_token": tokens["access_token"],
             "refresh_token": tokens["raw_refresh_token"]}
 
-@app.get("/stats", dependencies=[Depends(verify_service_account)])
+@app.get("/stats", dependencies=[Depends(verify_authenticated_token)])
 async def get_stats(n: int | None = None):
     users = db.collection(DB_COLLECTION).select(["points"]).order_by("points", firestore.Query.DESCENDING)
     if n is not None:
