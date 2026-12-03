@@ -1,7 +1,7 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
+import type { State } from "./store";
 import { accountsHub, authHub } from "~/api";
 import { validationHelpers } from "~/helpers";
-import type { State } from "./store";
 
 export const signIn = createAsyncThunk(
     "auth/signIn",
@@ -46,6 +46,26 @@ export const signUp = createAsyncThunk(
             if (isLoading) {
                 return false;
             }
+        },
+    },
+);
+
+export const signUpAdmin = createAsyncThunk(
+    "auth/signUpAdmin",
+    async (parameters: { username: string; password: string }) => {
+        const { username, password } = parameters;
+
+        validationHelpers.validateUsername(username);
+        validationHelpers.validatePassword(password);
+
+        return authHub.signUpAdmin(parameters);
+    },
+    {
+        condition: (_, { getState }) => {
+            const {
+                auth: { isLoading },
+            } = getState() as State;
+            return !isLoading;
         },
     },
 );

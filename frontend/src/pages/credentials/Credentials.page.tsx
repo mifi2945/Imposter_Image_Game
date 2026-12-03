@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type SubmitEvent as ReactSubmitEvent } from "react";
 import {
     Alert,
     Button,
@@ -14,19 +14,23 @@ import { useActions, useAppSelector } from "~/hooks";
 import { authSlice } from "~/redux";
 
 export function CredentialsPage() {
-    const { clearError, setMockAuth, signIn, signUp } = useActions(authSlice.actions);
+    const { clearError, signIn, signUp, signUpAdmin } = useActions(authSlice.actions);
     const { errorMessage, isLoading } = useAppSelector((state) => state.auth);
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
 
-    function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    function handleSubmit(event: ReactSubmitEvent<HTMLFormElement>) {
         event.preventDefault();
         clearError();
 
-        const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-        const isSignUp = submitter?.value === "signUp";
-        if (isSignUp) signUp({ username, password });
-        else signIn({ username, password });
+        const submitter = event.nativeEvent.submitter as HTMLButtonElement | null;
+        if (submitter?.value === "signUp") {
+            signUp({ username, password });
+        } else if (submitter?.value === "signUpAdmin") {
+            signUpAdmin({ username, password });
+        } else {
+            signIn({ username, password });
+        }
     }
 
     return (
@@ -71,8 +75,14 @@ export function CredentialsPage() {
                                 Sign up
                             </Button>
                         </Group>
-                        <Button type="button" variant="light" onClick={() => setMockAuth()}>
-                            Explore with demo account
+                        <Button
+                            type="submit"
+                            name="action"
+                            value="signUpAdmin"
+                            loading={isLoading}
+                            variant="light"
+                        >
+                            Sign up as admin
                         </Button>
                     </Stack>
                 </form>

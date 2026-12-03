@@ -4,10 +4,10 @@ import { gameHub, lobbyHub } from "~/api";
 export const startGame = createAsyncThunk(
     "game/start",
     async ({ lobbyId, lobbyState }: { lobbyId: string; lobbyState: string }) => {
-        if (lobbyState === "waiting_for_players") {
+        if (lobbyState === "waiting_for_players" || lobbyState === "starting") {
             await lobbyHub.startLobby(lobbyId);
         }
-        return gameHub.startGame(lobbyId);
+        return gameHub.getGameStatus(lobbyId);
     },
 );
 

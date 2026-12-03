@@ -31,6 +31,21 @@ export async function signUp(request: SignUpRequest) {
     };
 }
 
+export async function signUpAdmin(request: SignUpRequest) {
+    const response = await send<AccountsTokenResponse>({
+        baseUrl: getServiceUrls().accounts,
+        endpoint: "/sign_up_admin",
+        method: "POST",
+        authorization: "None",
+        body: request,
+    });
+
+    return {
+        accessToken: response.access_token,
+        refreshToken: response.refresh_token,
+    };
+}
+
 export interface SignInRequest {
     username: string;
     password: string;

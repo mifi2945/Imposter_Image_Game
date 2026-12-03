@@ -67,7 +67,7 @@ export function GamePage() {
             setLobby(currentLobby);
             setLobbyError(undefined);
 
-            if (currentLobby.state === "starting") {
+            if (currentLobby.state !== "waiting_for_players" && currentLobby.state !== "starting") {
                 const statusAction = await dispatch(gameSlice.actions.getGameStatus(lobbyId));
                 if (
                     isActive &&

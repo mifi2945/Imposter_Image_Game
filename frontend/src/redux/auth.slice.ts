@@ -1,5 +1,5 @@
 import { createSlice, PayloadAction } from "@reduxjs/toolkit";
-import { getAccount, signIn, signUp } from "./auth.thunks";
+import { getAccount, signIn, signUp, signUpAdmin } from "./auth.thunks";
 import { Account, AccountRole } from "~/models";
 
 // The redux store is a centralized place for all the data in our app.
@@ -98,6 +98,23 @@ const slice = createSlice({
                 state.errorMessage = action.error.message;
             })
 
+            .addCase(signUpAdmin.pending, (state) => {
+                state.isLoading = true;
+                state.errorMessage = "";
+            })
+            .addCase(signUpAdmin.fulfilled, (state, action) => {
+                state.isLoading = false;
+                state.accessToken = action.payload.accessToken;
+                state.refreshToken = action.payload.refreshToken;
+                state.account.username = action.meta.arg.username;
+                state.account.role = AccountRole.Admin;
+                state.errorMessage = "";
+            })
+            .addCase(signUpAdmin.rejected, (state, action) => {
+                state.isLoading = false;
+                state.errorMessage = action.error.message;
+            })
+
             .addCase(getAccount.pending, (state) => {
                 state.isLoading = true;
             })
@@ -122,6 +139,7 @@ export const authSlice = {
         ...slice.actions,
         signIn,
         signUp,
+        signUpAdmin,
         getAccount,
     },
 };

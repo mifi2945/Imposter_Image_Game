@@ -35,14 +35,7 @@ const slice = createSlice({
             })
             .addCase(startGame.fulfilled, (state, action) => {
                 state.isStarting = false;
-                state.progress = {
-                    lobby_id: action.payload.lobby_id,
-                    round: action.payload.round,
-                    state: action.payload.state,
-                    player_count: action.payload.player_count,
-                    num_answers: 0,
-                    num_votes: 0,
-                };
+                state.progress = action.payload;
             })
             .addCase(startGame.rejected, (state, action) => {
                 state.isStarting = false;
