@@ -5,9 +5,19 @@ from .base import ServiceProxy
 
 
 class ChatProxy(ServiceProxy):
-    async def send_message(self, lobby_id: int, message: str) -> None:
-        """TODO: Chat API currently has only a health endpoint."""
-        raise NotImplementedError("Chat message endpoint is not defined")
+    async def send_message(
+        self,
+        lobby_id: str,
+        message: str,
+        authorization: str,
+    ) -> dict:
+        response = await self.client.post(
+            f"{self.base_url}/messages",
+            json={"lobby_id": lobby_id, "message": message},
+            headers={"Authorization": authorization},
+        )
+        response.raise_for_status()
+        return response.json()
 
 
 def get_chat_proxy(request: Request) -> ChatProxy:

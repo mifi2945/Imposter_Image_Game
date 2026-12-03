@@ -17,6 +17,7 @@ import {
     Title,
 } from "@mantine/core";
 import { filesHub, lobbyHub } from "~/api";
+import { ChatPanel } from "~/components/ChatPanel/ChatPanel";
 import { useAppSelector } from "~/hooks";
 import { AccountRole, type Lobby } from "~/models";
 import { gameSlice, type Dispatch } from "~/redux";
@@ -401,6 +402,7 @@ export function GamePage() {
                         ))}
                     </Stack>
                 )}
+                {lobby && <ChatPanel lobbyId={lobbyId} accessToken={auth.accessToken} />}
             </Stack>
         </Container>
     );

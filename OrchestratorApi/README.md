@@ -27,10 +27,9 @@ The service owns its `pyproject.toml` and `uv.lock`. Its Dockerfile uses Python
 `api.routers`; `api.proxies` holds downstream service clients. Set
 `FILES_API_URL`, `LOBBY_API_URL`, `QUESTIONS_API_URL`, `ACCOUNTS_API_URL`, and
 `CHAT_API_URL` to the services' base URLs when developing locally. The GKE
-Deployment supplies the first four using internal Kubernetes DNS names. Chat
-has no Kubernetes Service or message endpoint yet, so its proxy remains an
-explicit stub and `CHAT_API_URL` is not configured in GKE. The Accounts points
-proxy still awaits its request contract. Set `REDIS_URL` for game state storage.
+Deployment supplies these using internal Kubernetes DNS names. Authenticated
+`POST /message/chat` forwards a lobby message and the user's bearer token to
+ChatApi. Set `REDIS_URL` for game state storage.
 Lobby's `POST /lobbies/{lobby_id}/start` marks a lobby as `starting` and calls
 Orchestrator's `POST /game/startGame/{lobby_id}` with the host's token. Orchestrator verifies the host, requests the
 question pair, chooses one impostor, and stores the assignment privately in

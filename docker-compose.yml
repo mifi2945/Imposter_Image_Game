@@ -60,6 +60,17 @@ services:
       context: ./ChatApi
     ports:
       - "8006:8000"
+    environment:
+      ACCOUNTS_API_URL: http://accounts-api:8000
+      LOBBY_API_URL: http://lobby-api:8080
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      accounts-api:
+        condition: service_started
+      lobby-api:
+        condition: service_started
+      redis:
+        condition: service_healthy
 
   lobby-api:
     build:

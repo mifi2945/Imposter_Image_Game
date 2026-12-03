@@ -34,8 +34,7 @@ def test_health_and_existing_route_stubs():
             "/votes",
         ):
             assert client.post(path).status_code == 501
-        assert client.post("/message/image").status_code == 404
-        assert client.post("/message/chat").status_code == 404
+        assert client.post("/message/chat").status_code == 401
 
         assert client.post("/game/upload", json={}).status_code == 401
         assert client.post(
@@ -86,6 +85,8 @@ def test_known_proxy_routes_and_auth_header():
             return httpx.Response(200, json={"imposter_question": {"id": 1}})
         if request.url.path == "/questions/":
             return httpx.Response(200, json=[])
+        if request.url.path == "/messages" and request.method == "POST":
+            return httpx.Response(201, json={"message": "hello"})
         return httpx.Response(204)
 
     async def exercise():
@@ -103,8 +104,10 @@ def test_known_proxy_routes_and_auth_header():
             }
             assert await QuestionsProxy(client, "http://questions.local").get_questions("token") == []
             assert await AccountsProxy(client, "http://accounts.local").get_public_key() == "PUBLIC KEY"
-            with pytest.raises(NotImplementedError, match="Chat message endpoint"):
-                await ChatProxy(client, "http://chat.local").send_message(1, "hello")
+            chat_message = await ChatProxy(client, "http://chat.local").send_message(
+                "42", "hello", "Bearer token"
+            )
+            assert chat_message["message"] == "hello"
 
     asyncio.run(exercise())
 
@@ -118,9 +121,12 @@ def test_known_proxy_routes_and_auth_header():
         ("GET", "/questions/round"),
         ("GET", "/questions/"),
         ("GET", "/public_key"),
+        ("POST", "/messages"),
     ]
     assert calls[6].headers["authorization"] == "Bearer token"
     assert calls[7].headers["authorization"] == "Bearer token"
+    assert calls[9].headers["authorization"] == "Bearer token"
+    assert calls[9].content == b'{"lobby_id":"42","message":"hello"}'
     assert calls[3].content == b'{"round":1}'
     assert calls[4].content == b'{"state":"voting"}'
 
