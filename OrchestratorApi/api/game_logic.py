@@ -16,6 +16,7 @@ def public_progress(game: Game) -> GameProgress:
         player_count=len(game.usernames),
         num_answers=game.num_answers,
         num_votes=game.num_votes,
+        answers=game.answer_image_keys if game.state == GameState.VOTING else None,
     )
 
 

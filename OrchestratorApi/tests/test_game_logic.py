@@ -8,6 +8,7 @@ from redis.exceptions import WatchError
 from api.game_logic import (
     assign_next_round,
     finish_if_out_of_questions,
+    public_progress,
     record_answer,
     record_lobby_vote_count,
     reserve_question_pairs,
@@ -75,6 +76,22 @@ def test_answers_and_votes_count_once_and_advance_state():
     assert next_game.num_answers == next_game.num_votes == 0
     assert next_game.answer_image_keys == {}
     assert game.state == GameState.ASSIGNING_ROLES
+
+
+def test_public_progress_shows_answers_only_when_voting():
+    game = make_game()
+    image_key = UUID("00000000-0000-0000-0000-000000000001")
+    game = record_answer(game, "alice", 1, image_key)
+
+    assert public_progress(game).answers is None
+
+    game = game.model_copy(
+        update={
+            "state": GameState.VOTING,
+            "answer_image_keys": {"alice": image_key},
+        }
+    )
+    assert public_progress(game).answers == {"alice": image_key}
 
 
 def test_stale_round_and_nonmember_are_rejected():
