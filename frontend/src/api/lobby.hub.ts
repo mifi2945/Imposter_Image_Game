@@ -7,7 +7,7 @@ export type NewLobbyRequestBody = LobbyInfo;
 export async function getLobbies() {
     return send<Lobby[]>({
         baseUrl: getServiceUrls().lobby,
-        endpoint: "/lobbies",
+        endpoint: "/lobbies/",
     });
 }
 
