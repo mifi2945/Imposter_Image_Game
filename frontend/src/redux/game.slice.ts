@@ -1,55 +1,21 @@
-import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import type { Question } from "~/models";
-
-export type GamePhase =
-    | "waiting"
-    | "starting"
-    | "question"
-    | "answering"
-    | "discussion"
-    | "voting"
-    | "reveal"
-    | "finished";
-
-export interface GamePlayer {
-    username: string;
-    score: number;
-    hasAnswered: boolean;
-    hasVoted: boolean;
-}
-
-export interface GameAnswer {
-    username: string;
-    answer: string;
-}
-
-export interface GameVoteTally {
-    username: string;
-    votes: number;
-}
+import { createSlice } from "@reduxjs/toolkit";
+import { getGameStatus, getPlayerQuestion, startGame, submitGameVote } from "./game.thunks";
+import type { GameProgress, PlayerQuestion } from "~/api/game.hub";
 
 export interface GameState {
-    phase: GamePhase;
-    currentRound: number;
-    totalRounds: number;
-    players: GamePlayer[];
-    currentQuestion: Question | null;
-    answers: GameAnswer[];
-    voteTallies: GameVoteTally[];
-    impostorUsername: string | null;
-    winners: string[];
+    progress: GameProgress | null;
+    question: PlayerQuestion | null;
+    isStarting: boolean;
+    isVoting: boolean;
+    errorMessage: string | undefined;
 }
 
 const initialState: GameState = {
-    phase: "waiting",
-    currentRound: 0,
-    totalRounds: 0,
-    players: [],
-    currentQuestion: null,
-    answers: [],
-    voteTallies: [],
-    impostorUsername: null,
-    winners: [],
+    progress: null,
+    question: null,
+    isStarting: false,
+    isVoting: false,
+    errorMessage: "",
 };
 
 const slice = createSlice({
@@ -57,42 +23,71 @@ const slice = createSlice({
     initialState,
     reducers: {
         reset: () => initialState,
-        setGameState: (_state, action: PayloadAction<GameState>) => action.payload,
-        nextPhase: (state) => {
-            switch (state.phase) {
-                case "waiting":
-                    state.phase = "starting";
-                    break;
-                case "starting":
-                    state.phase = "question";
-                    state.currentRound = Math.max(state.currentRound, 1);
-                    state.totalRounds = Math.max(state.totalRounds, 1);
-                    break;
-                case "question":
-                    state.phase = "answering";
-                    break;
-                case "answering":
-                    state.phase = "discussion";
-                    break;
-                case "discussion":
-                    state.phase = "voting";
-                    break;
-                case "voting":
-                    state.phase = "reveal";
-                    break;
-                case "reveal":
-                    if (state.currentRound < state.totalRounds) {
-                        state.currentRound += 1;
-                        state.phase = "question";
-                    } else {
-                        state.phase = "finished";
-                    }
-                    break;
-                case "finished":
-                    break;
-            }
+        clearError(state) {
+            state.errorMessage = "";
         },
+    },
+    extraReducers: (builder) => {
+        builder
+            .addCase(startGame.pending, (state) => {
+                state.isStarting = true;
+                state.errorMessage = "";
+            })
+            .addCase(startGame.fulfilled, (state, action) => {
+                state.isStarting = false;
+                state.progress = {
+                    lobby_id: action.payload.lobby_id,
+                    round: action.payload.round,
+                    state: action.payload.state,
+                    player_count: action.payload.player_count,
+                    num_answers: 0,
+                    num_votes: 0,
+                };
+            })
+            .addCase(startGame.rejected, (state, action) => {
+                state.isStarting = false;
+                state.errorMessage = action.error.message;
+            })
+            .addCase(getGameStatus.pending, (state) => {
+                state.errorMessage = "";
+            })
+            .addCase(getGameStatus.fulfilled, (state, action) => {
+                if (state.progress?.round !== action.payload.round) {
+                    state.question = null;
+                }
+                state.progress = action.payload;
+            })
+            .addCase(getGameStatus.rejected, (state, action) => {
+                state.errorMessage = action.error.message;
+            })
+            .addCase(getPlayerQuestion.fulfilled, (state, action) => {
+                state.question = action.payload;
+            })
+            .addCase(getPlayerQuestion.rejected, (state, action) => {
+                state.errorMessage = action.error.message;
+            })
+            .addCase(submitGameVote.pending, (state) => {
+                state.isVoting = true;
+                state.errorMessage = "";
+            })
+            .addCase(submitGameVote.fulfilled, (state, action) => {
+                state.isVoting = false;
+                state.progress = action.payload;
+            })
+            .addCase(submitGameVote.rejected, (state, action) => {
+                state.isVoting = false;
+                state.errorMessage = action.error.message;
+            });
     },
 });
 
-export const gameSlice = slice;
+export const gameSlice = {
+    ...slice,
+    actions: {
+        ...slice.actions,
+        startGame,
+        getGameStatus,
+        getPlayerQuestion,
+        submitGameVote,
+    },
+};

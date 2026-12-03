@@ -1,4 +1,4 @@
-import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom";
 import { SiteLayout } from "./layouts/SiteLayout";
 import { AccountPage } from "./pages/account/Account.page";
 import { AdminPage } from "./pages/admin/Admin.page";
@@ -29,6 +29,10 @@ const router = createBrowserRouter([
             },
             {
                 path: "/game",
+                element: <Navigate to="/lobbies" replace />,
+            },
+            {
+                path: "/game/:lobbyId",
                 element: <GamePage />,
             },
             {

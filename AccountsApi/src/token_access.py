@@ -18,7 +18,7 @@ class Token:
 
     @staticmethod
     def get_public_key():
-        return PUBLIC_KEY
+        return {"alg": ALG, "key": PUBLIC_KEY}
 
 
     @staticmethod

@@ -1,8 +1,16 @@
-import { Account } from "./accounts.model";
+export interface LobbyInfo {
+    name: string;
+    host_username: string;
+    created_at: string;
+    max_players: number;
+    private: boolean;
+}
 
 export interface Lobby {
-    name: string;
+    lobby_id: string;
+    info: LobbyInfo;
     code: string;
-    accounts: Account[];
+    state: string;
+    usernames: string[];
     round: number;
 }

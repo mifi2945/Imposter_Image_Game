@@ -1,11 +1,8 @@
 import { executeRequest, send } from "./hub";
 import { getServiceUrls } from "./service-urls";
-import { Lobby } from "~/models";
+import { Lobby, LobbyInfo } from "~/models";
 
-export interface NewLobbyRequestBody {
-    creatorUserId: number;
-    lobbyName: string;
-}
+export type NewLobbyRequestBody = LobbyInfo;
 
 export async function getLobbies() {
     return send<Lobby[]>({
@@ -21,19 +18,27 @@ export async function getLobby(id: string) {
     });
 }
 
+export async function startLobby(id: string) {
+    await executeRequest({
+        baseUrl: getServiceUrls().lobby,
+        endpoint: `/lobbies/${encodeURIComponent(id)}/start`,
+        method: "POST",
+    });
+}
+
+export async function joinLobby(id: string) {
+    await executeRequest({
+        baseUrl: getServiceUrls().lobby,
+        endpoint: `/lobbies/${encodeURIComponent(id)}/join/`,
+        method: "POST",
+    });
+}
+
 export async function createLobby(body: NewLobbyRequestBody) {
     return send<Lobby>({
         baseUrl: getServiceUrls().lobby,
         endpoint: "/lobbies/new",
         method: "POST",
         body,
-    });
-}
-
-export async function startGame() {
-    await executeRequest({
-        baseUrl: getServiceUrls().lobby,
-        endpoint: "/game/startGame",
-        method: "POST",
     });
 }
