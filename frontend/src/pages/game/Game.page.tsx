@@ -8,6 +8,7 @@ import {
     Button,
     Card,
     Container,
+    Grid,
     Group,
     Image,
     Paper,
@@ -269,8 +270,10 @@ export function GamePage() {
     };
 
     return (
-        <Container component="main" size="md" py="xl">
-            <Stack gap="lg">
+        <Container component="main" size="xl" py="xl">
+            <Grid gutter="xl" align="start">
+                <Grid.Col span={{ base: 12, lg: 8 }}>
+                    <Stack gap="lg">
                 {lobby && (
                     <Group justify="space-between" align="flex-start" wrap="wrap">
                         <div>
@@ -581,13 +584,14 @@ export function GamePage() {
                         ))}
                     </Stack>
                 )}
+                    </Stack>
+                </Grid.Col>
                 {lobby && (
-                    <ChatPanel
-                        lobbyId={lobbyId}
-                        accessToken={auth.accessToken}
-                    />
+                    <Grid.Col span={{ base: 12, lg: 4 }}>
+                        <ChatPanel lobbyId={lobbyId} accessToken={auth.accessToken} />
+                    </Grid.Col>
                 )}
-            </Stack>
+            </Grid>
         </Container>
     );
 }
