@@ -1,7 +1,9 @@
 import asyncio
+import time
 from uuid import UUID
 
 import httpx
+import jwt
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
@@ -10,13 +12,14 @@ from api.config import Settings
 from api.main import create_app
 from api.auth import TokenClaims, get_current_user
 from api.models import GameState
-from api.proxies.accounts import AccountsProxy, get_accounts_proxy
+from api.proxies.accounts import AccountsProxy
 from api.proxies.chat import ChatProxy
 from api.proxies.files import FilesProxy, get_files_proxy
 from api.proxies.lobby import LobbyProxy
 from api.proxies.lobby import get_lobby_proxy
 from api.proxies.questions import QuestionsProxy
 from api.proxies.questions import get_questions_proxy
+from api.service_tokens import SERVICE_TOKEN_CACHE_SECONDS, ServiceTokenProvider
 from api.store import get_game_store
 
 
@@ -67,8 +70,45 @@ def test_uppercase_service_url_environment_variable(monkeypatch):
     assert Settings().files_api_url == "http://files.from-env"
 
 
+def test_service_token_provider_signs_in_once_and_reuses_unexpired_token():
+    calls = []
+    now = int(time.time())
+    token = jwt.encode(
+        {"sub": "accounts", "role": "service", "exp": now + 8 * 24 * 60 * 60},
+        "test-secret-at-least-thirty-two-bytes-long",
+        algorithm="HS256",
+    )
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        assert request.url.path == "/sign_in_service_account"
+        assert "authorization" not in request.headers
+        assert request.content == b'{"name":"accounts","password":"test-password"}'
+        return httpx.Response(200, json={"access_token": token})
+
+    async def exercise():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            provider = ServiceTokenProvider(
+                client,
+                Settings(accounts_api_url="http://accounts.local", service_account_password="test-password"),
+            )
+            assert await asyncio.gather(provider.headers(), provider.headers()) == [
+                {"Authorization": f"Bearer {token}"},
+                {"Authorization": f"Bearer {token}"},
+            ]
+            assert now + SERVICE_TOKEN_CACHE_SECONDS <= provider._expires_at
+            assert provider._expires_at < now + SERVICE_TOKEN_CACHE_SECONDS + 2
+
+    asyncio.run(exercise())
+    assert len(calls) == 1
+
+
 def test_known_proxy_routes_and_auth_header():
     calls = []
+
+    class FakeServiceTokens:
+        async def headers(self):
+            return {"Authorization": "Bearer service-token"}
 
     def handle(request: httpx.Request) -> httpx.Response:
         calls.append(request)
@@ -76,8 +116,6 @@ def test_known_proxy_routes_and_auth_header():
             return httpx.Response(200, content=b"image", headers={"content-type": "image/png"})
         if request.url.path == "/public_key":
             return httpx.Response(200, json="PUBLIC KEY")
-        if request.url.path == "/sign_in_service_account":
-            return httpx.Response(200, json={"access_token": "service-token"})
         if request.url.path == "/lobbies/42":
             return httpx.Response(200, json={"code": "ABCD"})
         if request.url.path == "/lobbies/42/votes/1":
@@ -92,22 +130,22 @@ def test_known_proxy_routes_and_auth_header():
 
     async def exercise():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-            files = FilesProxy(client, "http://files.local/")
+            tokens = FakeServiceTokens()
+            files = FilesProxy(client, "http://files.local/", tokens)
             assert await files.get_image(IMAGE_KEY) == (b"image", "image/png")
             await files.delete_image(IMAGE_KEY)
-            lobby = LobbyProxy(client, "http://lobby.local")
+            lobby = LobbyProxy(client, "http://lobby.local", tokens)
             assert await lobby.get_lobby("42") == {"code": "ABCD"}
             await lobby.set_round("42", 1)
             await lobby.set_state("42", "voting")
             assert await lobby.get_votes("42", 1) == {"alice": "bob"}
-            assert await QuestionsProxy(client, "http://questions.local").get_round_question("token", [1, 2]) == {
+            assert await QuestionsProxy(client, "http://questions.local", tokens).get_round_question([1, 2]) == {
                 "imposter_question": {"id": 1}
             }
-            accounts = AccountsProxy(client, "http://accounts.local")
+            accounts = AccountsProxy(client, "http://accounts.local", tokens)
             assert await accounts.get_public_key() == "PUBLIC KEY"
-            assert await accounts.sign_in_service_account("accounts", "test-password") == "service-token"
-            chat_message = await ChatProxy(client, "http://chat.local").send_message(
-                "42", "hello", "Bearer token"
+            chat_message = await ChatProxy(client, "http://chat.local", tokens).send_message(
+                "42", "hello", "alice"
             )
             assert chat_message["message"] == "hello"
 
@@ -122,16 +160,17 @@ def test_known_proxy_routes_and_auth_header():
         ("GET", "/lobbies/42/votes/1"),
         ("GET", "/questions/round"),
         ("GET", "/public_key"),
-        ("POST", "/sign_in_service_account"),
         ("POST", "/messages"),
     ]
-    assert calls[6].headers["authorization"] == "Bearer token"
+    assert all(
+        request.headers["authorization"] == "Bearer service-token"
+        for request in calls
+    )
     assert list(calls[6].url.params.multi_items()) == [("exclude_ids", "1"), ("exclude_ids", "2")]
-    assert calls[9].headers["authorization"] == "Bearer token"
-    assert calls[9].content == b'{"lobby_id":"42","message":"hello"}'
+    assert calls[8].headers["x-acting-user"] == "alice"
+    assert calls[8].content == b'{"lobby_id":"42","message":"hello"}'
     assert calls[3].content == b'{"round":1}'
     assert calls[4].content == b'{"state":"voting"}'
-    assert calls[8].content == b'{"name":"accounts","password":"test-password"}'
 
 
 def test_start_assigns_one_impostor_and_only_returns_each_players_question():
@@ -163,8 +202,7 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
     class FakeQuestions:
         calls = 0
 
-        async def get_round_question(self, token, excluded_ids=None):
-            assert token == "service-token"
+        async def get_round_question(self, excluded_ids=None):
             self.calls += 1
             assert excluded_ids == {1: [], 2: [1, 2], 3: [1, 2, 3, 4]}[self.calls]
             if self.calls == 3:
@@ -193,34 +231,20 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
             self.game = change(self.game)
             return self.game
 
-    class FakeAccounts:
-        calls = 0
-
-        async def sign_in_service_account(self, name, password):
-            assert (name, password) == ("accounts", "test-password")
-            self.calls += 1
-            return "service-token"
-
     app = create_app()
     app.state.settings = Settings(service_account_password="test-password")
     store = FakeStore()
     lobby = FakeLobby()
     questions = FakeQuestions()
-    accounts = FakeAccounts()
     current_user = {"sub": "host", "role": "user"}
     app.dependency_overrides[get_current_user] = lambda: TokenClaims(
         sub=current_user["sub"], exp=9999999999, role=current_user["role"]
     )
     app.dependency_overrides[get_lobby_proxy] = lambda: lobby
     app.dependency_overrides[get_questions_proxy] = lambda: questions
-    app.dependency_overrides[get_accounts_proxy] = lambda: accounts
     app.dependency_overrides[get_game_store] = lambda: store
 
     with TestClient(app) as client:
-        app.state.settings.service_account_password = None
-        assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"}).status_code == 503
-        assert accounts.calls == questions.calls == 0
-        app.state.settings.service_account_password = "test-password"
         response = client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"})
         assert response.status_code == 200
         assert response.json() == {
@@ -232,10 +256,8 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
         assert (lobby.state, lobby.round) == ("pending_answers", 1)
         assert store.game.impostor_username in store.game.usernames
         assert questions.calls == 1
-        assert accounts.calls == 1
         assert client.post("/game/startGame/abcd1234", headers={"Authorization": "Bearer player-token"}).json() == response.json()
         assert questions.calls == 1
-        assert accounts.calls == 1
 
         for username in store.game.usernames:
             current_user["sub"] = username
@@ -286,7 +308,7 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
         assert next_response.status_code == 200
         assert next_response.json()["round"] == 1
         assert next_response.json()["state"] == "waiting_for_players"
-        assert questions.calls == accounts.calls == 1
+        assert questions.calls == 1
         assert store.game.num_answers == store.game.num_votes == 0
         assert store.game.round_result is None
         assert client.get("/game/abcd1234/status").json()["round_result"] is None
@@ -307,7 +329,7 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
         assert started.json()["round"] == 2
         assert started.json()["state"] == "pending_answers"
         assert store.game.usernames == sorted(lobby.usernames)
-        assert questions.calls == accounts.calls == 2
+        assert questions.calls == 2
         assert sorted(store.game.used_question_ids) == [1, 2, 3, 4]
         assert (lobby.state, lobby.round) == ("pending_answers", 2)
 

@@ -133,6 +133,31 @@ def test_send_message_stores_and_publishes_to_lobby(chat_redis):
     assert chat_redis.published[0][0] == "chat:lobby-1:events"
 
 
+def test_service_message_uses_validated_acting_user(chat_redis, monkeypatch):
+    async def service_user():
+        return UserClaims(sub="accounts", exp=2_000_000_000, role="service")
+
+    observed = []
+
+    async def lobby_member(lobby_id, user, client):
+        observed.append((lobby_id, user.sub))
+
+    app.dependency_overrides[api.get_current_user] = service_user
+    monkeypatch.setattr(api, "ensure_lobby_member", lobby_member)
+    with TestClient(app) as test_client:
+        assert test_client.post(
+            "/messages", json={"lobby_id": "lobby-1", "message": "hello"}
+        ).status_code == 400
+        response = test_client.post(
+            "/messages",
+            json={"lobby_id": "lobby-1", "message": "hello"},
+            headers={"X-Acting-User": "Alice"},
+        )
+    assert response.status_code == 201
+    assert response.json()["username"] == "alice"
+    assert observed == [("lobby-1", "alice")]
+
+
 def test_send_message_rejects_blank_content(chat_redis):
     with TestClient(app) as test_client:
         response = test_client.post(
@@ -141,6 +166,17 @@ def test_send_message_rejects_blank_content(chat_redis):
         )
 
     assert response.status_code == 422
+
+
+def test_user_cannot_impersonate_with_acting_user_header(chat_redis):
+    with TestClient(app) as test_client:
+        response = test_client.post(
+            "/messages",
+            json={"lobby_id": "lobby-1", "message": "hello"},
+            headers={"X-Acting-User": "bob"},
+        )
+    assert response.status_code == 201
+    assert response.json()["username"] == "alice"
 
 
 def test_websocket_replays_history_and_pushes_new_messages(chat_redis, monkeypatch):

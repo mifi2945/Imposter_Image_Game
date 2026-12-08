@@ -27,13 +27,11 @@ The service owns its `pyproject.toml` and `uv.lock`. Its Dockerfile uses Python
 `api.routers`; `api.proxies` holds downstream service clients. Set
 `FILES_API_URL`, `LOBBY_API_URL`, `QUESTIONS_API_URL`, `ACCOUNTS_API_URL`, and
 `CHAT_API_URL` to the services' base URLs when developing locally. The GKE
-Deployment supplies the first four using internal Kubernetes DNS names. Chat
-has no Kubernetes Service or message endpoint yet, so its proxy remains an
-explicit stub and `CHAT_API_URL` is not configured in GKE. The Accounts points
-write proxy still awaits its request contract. Set `REDIS_URL` for game state storage.
-Deployment supplies these using internal Kubernetes DNS names. Authenticated
-`POST /message/chat` forwards a lobby message and the user's bearer token to
-ChatApi. Set `REDIS_URL` for game state storage.
+The GKE Deployment supplies these using internal Kubernetes DNS names.
+The Accounts points-write proxy still awaits its request contract. Set
+`REDIS_URL` for game state storage. Authenticated `POST /message/chat`
+sends a lobby message to ChatApi using Orchestrator's service token and the
+verified player's username.
 Lobby's `POST /lobbies/{lobby_id}/start` marks a lobby as `starting` and calls
 Orchestrator's `POST /game/startGame/{lobby_id}` with the host's token. Orchestrator verifies the host, requests the
 question pair, chooses one impostor, and stores the assignment privately in
@@ -65,11 +63,16 @@ history and scoring are not stored yet.
 Accounts exposes `POST /create_service_account` (localhost only) and
 `POST /sign_in_service_account`. Create an account named `accounts`
 once, then set `SERVICE_ACCOUNT_PASSWORD` to its password. Orchestrator uses the
-host's JWT to verify lobby ownership, signs in to Accounts with its own
-service account, and passes the resulting service JWT to Questions. Questions
-accepts any verified service-role JWT on `GET /questions/round`; question creation and deletion
-remain admin only. If the password is missing or sign-in fails, starting a game
-returns 503. Lobby's start route can be retried after a failed call. Lobby's internal state, round,
+player's JWT to verify incoming requests, signs in to Accounts as `accounts`,
+and caches its service JWT for up to one week. All outbound proxy calls to Lobby,
+Questions, Files, Chat, and Accounts' public-key endpoint carry that JWT.
+The Accounts sign-in request itself uses the configured name and password.
+For chat, Orchestrator also sends the verified player's username as
+`X-Acting-User`; Chat checks that player's lobby membership and stores the
+message under their name. Questions accepts any verified service-role JWT on
+`GET /questions/round`; question creation and deletion remain admin only.
+Without the password or if sign-in fails, dependent requests return 503.
+Lobby's start route can be retried after a failed call. Lobby's internal state, round,
 and vote-read routes are currently unauthenticated and should be secured before
 exposure outside the cluster.
 The Orchestrator manifest applies its own Redis StatefulSet; local runs need

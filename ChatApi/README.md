@@ -7,7 +7,9 @@ clients over WebSockets. The latest 100 messages per lobby are retained for 24 h
 
 - `POST /messages` accepts `{ "lobby_id": "...", "message": "..." }` with a
 	user bearer token. The user must belong to that lobby. Orchestrator exposes this
-	operation at `POST /message/chat` and forwards the user's token.
+	operation at `POST /message/chat` using its service-account bearer token and
+	`X-Acting-User` set to the verified player name. Chat checks that player's
+	lobby membership and records the message under their name.
 - `WS /ws/{lobby_id}` accepts a JSON authentication frame after connecting:
 	`{ "access_token": "..." }`. The service sends a `history` event, then a
 	`message` event for each new lobby message.

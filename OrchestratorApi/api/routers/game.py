@@ -3,11 +3,10 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from redis.exceptions import RedisError
 
 from ..auth import AuthUser
-from ..config import Settings
 from ..game_logic import begin_next_round, prepare_next_round, public_progress, record_answer
 from ..models import (
     AnswerSubmission,
@@ -20,7 +19,6 @@ from ..models import (
     RoundQuestions,
     UploadEvent,
 )
-from ..proxies.accounts import AccountsProxy, get_accounts_proxy
 from ..proxies.lobby import LobbyProxy, get_lobby_proxy
 from ..proxies.questions import QuestionsProxy, get_questions_proxy
 from ..store import GameStore, get_game_store
@@ -96,23 +94,12 @@ async def get_host_lobby(lobby_id: str, username: str, lobby_proxy: LobbyProxy) 
 
 
 async def get_round_questions(
-    request: Request,
-    accounts_proxy: AccountsProxy,
     questions_proxy: QuestionsProxy,
     excluded_ids: list[int],
 ) -> RoundQuestions:
-    settings: Settings = request.app.state.settings
-    if not settings.service_account_password:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Orchestrator service account is not configured")
-    try:
-        service_token = await accounts_proxy.sign_in_service_account(
-            settings.service_account_name, settings.service_account_password
-        )
-    except (httpx.HTTPError, ValueError) as exc:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Service account sign-in failed") from exc
     try:
         return RoundQuestions.model_validate(
-            await questions_proxy.get_round_question(service_token, excluded_ids)
+            await questions_proxy.get_round_question(excluded_ids)
         )
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 404:
@@ -126,8 +113,6 @@ async def get_round_questions(
 async def start_game(
     lobby_id: str,
     user: AuthUser,
-    request: Request,
-    accounts_proxy: Annotated[AccountsProxy, Depends(get_accounts_proxy)],
     lobby_proxy: Annotated[LobbyProxy, Depends(get_lobby_proxy)],
     questions_proxy: Annotated[QuestionsProxy, Depends(get_questions_proxy)],
     store: Annotated[GameStore, Depends(get_game_store)],
@@ -145,9 +130,7 @@ async def start_game(
             return public_game(existing)
         if lobby.state != "starting" or lobby.round != existing.round:
             raise HTTPException(status.HTTP_409_CONFLICT, "Lobby is not ready for the next round")
-        questions = await get_round_questions(
-            request, accounts_proxy, questions_proxy, existing.used_question_ids
-        )
+        questions = await get_round_questions(questions_proxy, existing.used_question_ids)
         try:
             game = await store.update(
                 lobby_id,
@@ -163,7 +146,7 @@ async def start_game(
         raise HTTPException(status.HTTP_409_CONFLICT, "Lobby is not starting")
     if len(set(lobby.usernames)) < 2:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "At least two players are required")
-    questions = await get_round_questions(request, accounts_proxy, questions_proxy, [])
+    questions = await get_round_questions(questions_proxy, [])
 
     usernames = sorted(set(username.lower() for username in lobby.usernames))
     game = Game(

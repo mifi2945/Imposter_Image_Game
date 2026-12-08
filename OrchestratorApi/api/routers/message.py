@@ -1,7 +1,7 @@
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
 from ..auth import AuthUser
@@ -26,12 +26,11 @@ class ChatRequest(BaseModel):
 @router.post("/chat", status_code=status.HTTP_201_CREATED)
 async def send_chat_message(
 	body: ChatRequest,
-	_user: AuthUser,
-	authorization: Annotated[str, Header()],
+	user: AuthUser,
 	chat: Annotated[ChatProxy, Depends(get_chat_proxy)],
 ) -> dict:
 	try:
-		return await chat.send_message(body.lobby_id, body.message, authorization)
+		return await chat.send_message(body.lobby_id, body.message, user.sub)
 	except httpx.HTTPStatusError as exc:
 		try:
 			detail = exc.response.json().get("detail", "Chat request failed")

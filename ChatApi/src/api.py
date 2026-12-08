@@ -10,7 +10,7 @@ from uuid import uuid4
 import httpx
 import jwt
 import redis.asyncio as redis
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from redis.exceptions import RedisError
@@ -169,12 +169,22 @@ async def send_message(
     body: ChatRequest,
     request: Request,
     user: Annotated[UserClaims, Depends(get_current_user)],
+    x_acting_user: Annotated[str | None, Header()] = None,
 ) -> ChatMessage:
-    await ensure_lobby_member(body.lobby_id, user, request.app.state.http)
+    if user.role == "service":
+        if not x_acting_user or not x_acting_user.strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Service account must identify the message author",
+            )
+        author = UserClaims(sub=x_acting_user.strip().lower(), exp=user.exp, role="user")
+    else:
+        author = user
+    await ensure_lobby_member(body.lobby_id, author, request.app.state.http)
     message = ChatMessage(
         id=str(uuid4()),
         lobby_id=body.lobby_id,
-        username=user.sub,
+        username=author.sub,
         message=body.message,
         created_at=datetime.now(timezone.utc),
     )
