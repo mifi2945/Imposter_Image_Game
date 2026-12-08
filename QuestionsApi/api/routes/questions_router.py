@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Header, HTTPException, Query, status
 from database import create_question as insert_question
 from database import delete_question as remove_question
 from database import get_questions as select_questions
@@ -24,8 +24,11 @@ router = APIRouter(
         400: {"model": ErrorMessage, "description": "Invalid request body or failed validation"},
         401: {"model": ErrorMessage, "description": "Unauthorized"},
         403: {"model": ErrorMessage, "description": "Operation forbidden"}})
-async def create_question(question: QuestionCreate, 
-                          user: AuthUser):
+async def create_question(
+    question: QuestionCreate,
+    user: AuthUser,
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
+):
     """
     Create a new question.
     """
@@ -42,7 +45,11 @@ async def create_question(question: QuestionCreate,
             responses={200: {"description": "Questions retrieved successfully"},
                        401: {"model": ErrorMessage, "description": "Unauthorized"},
                        403: {"model": ErrorMessage, "description": "Operation forbidden"}})
-async def get_questions(_user: AuthUser, category: str | None = None):
+async def get_questions(
+    _user: AuthUser,
+    category: str | None = None,
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
+):
     """
     Get all questions.
     """
@@ -55,7 +62,11 @@ async def get_questions(_user: AuthUser, category: str | None = None):
                        401: {"model": ErrorMessage, "description": "Unauthorized"},
                        403: {"model": ErrorMessage, "description": "Operation forbidden"},
                        404: {"model": ErrorMessage, "description": "Question not found"}})
-async def delete_question(question_id: int, user: AuthUser):
+async def delete_question(
+    question_id: int,
+    user: AuthUser,
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
+):
     """
     Delete a question by ID.
     """
@@ -76,7 +87,10 @@ async def delete_question(question_id: int, user: AuthUser):
             responses={201: {"description": "Successful Response"},
                        401: {"model": ErrorMessage, "description": "Unauthorized"},
                        403: {"model": ErrorMessage, "description": "Operation forbidden"}})
-async def get_question_for_round(user: AuthUser, exclude_ids: list[int] = Query(default=[])):
+async def get_question_for_round(
+    user: AuthUser,
+    exclude_ids: list[int] = Query(default=[]),
+    trace_id: str = Header(default=None, alias="X-Trace-ID")):
     """
     Gets questions for a round.
     """

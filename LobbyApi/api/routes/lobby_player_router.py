@@ -24,7 +24,11 @@ router = APIRouter(prefix="/{lobby_id}")
         404: {"description": "Lobby not found"},
     },
 )
-async def join_lobby(lobby_id: str, user: AuthUser) -> None:
+async def join_lobby(
+    lobby_id: str,
+    user: AuthUser,
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
+) -> None:
     lobby = get_lobby_record(lobby_id)
     if lobby is None:
         raise HTTPException(
@@ -62,7 +66,12 @@ async def join_lobby(lobby_id: str, user: AuthUser) -> None:
         404: {"description": "Lobby not found"},
     },
 )
-async def start_game(lobby_id: str, user: AuthUser, authorization: str = Header()) -> None:
+async def start_game(
+    lobby_id: str,
+    user: AuthUser,
+    authorization: str = Header(),
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
+) -> None:
     lobby = get_lobby_record(lobby_id)
     if lobby is None:
         raise HTTPException(
@@ -91,7 +100,10 @@ async def start_game(lobby_id: str, user: AuthUser, authorization: str = Header(
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 f"{base_url.rstrip('/')}/game/startGame/{lobby_id}",
-                headers={"Authorization": authorization},
+                headers={
+                    "Authorization": authorization,
+                    "X-Trace-ID": trace_id or "no-trace-id",
+                },
             )
             response.raise_for_status()
     except httpx.HTTPStatusError as exc:
@@ -114,7 +126,12 @@ async def start_game(lobby_id: str, user: AuthUser, authorization: str = Header(
         404: {"description": "Lobby or user not found"},
     },
 )
-async def remove_player(lobby_id: str, username: str, user: AuthUser) -> None:
+async def remove_player(
+    lobby_id: str,
+    username: str,
+    user: AuthUser,
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
+) -> None:
     username = username.lower()
     if user.role != "admin" and user.sub != username:
         raise HTTPException(
@@ -153,6 +170,7 @@ async def vote(
     lobby_id: str,
     suspect_username: str,
     user: AuthUser,
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
 ) -> dict[str, str | int]:
     lobby = get_lobby_record(lobby_id)
     if lobby is None:
@@ -191,7 +209,11 @@ async def vote(
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 f"{base_url.rstrip('/')}/votes/{lobby_id}/advance",
-                params={"round": round_id}, auth={"Authorization": user.header},
+                params={"round": round_id},
+                headers={
+                    "Authorization": user.header,
+                    "X-Trace-ID": trace_id or "no-trace-id",
+                },
             )
             response.raise_for_status()
     except httpx.HTTPError as exc:

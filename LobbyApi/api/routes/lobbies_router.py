@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, status
 
 from objects.lobby import Lobby, LobbyInfo
 from database import (
@@ -23,7 +23,10 @@ router.include_router(player_router)
     response_model=list[Lobby],
     responses={401: {"description": "Unauthorized"}},
 )
-async def get_lobbies(user: AuthUser) -> list[Lobby]:
+async def get_lobbies(
+    user: AuthUser,
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
+) -> list[Lobby]:
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -40,7 +43,11 @@ async def get_lobbies(user: AuthUser) -> list[Lobby]:
         401: {"description": "Unauthorized"},
     },
 )
-async def create_lobby(body: LobbyInfo, user: AuthUser) -> Lobby:
+async def create_lobby(
+    body: LobbyInfo,
+    user: AuthUser,
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
+) -> Lobby:
     if (not user):
         raise HTTPException(status=status.HTTP_401_UNAUTHORIZED, detail="Not a valid user")
     if get_user_lobby_id(user.sub):
@@ -54,7 +61,11 @@ async def create_lobby(body: LobbyInfo, user: AuthUser) -> Lobby:
     return lobby
 
 @router.delete("/", responses={404: {"description": "Lobby not found"}})
-async def delete_lobby(lobby_id: str, auth: AuthUser = None) -> dict[str, str]:
+async def delete_lobby(
+    lobby_id: str,
+    auth: AuthUser = None,
+    trace_id: str = Header(default=None, alias="X-Trace-ID"),
+) -> dict[str, str]:
     if auth is None or auth.role not in ["service", "admin"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
