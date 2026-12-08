@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { jwtDecode } from "jwt-decode";
 import { useDispatch } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -21,16 +20,8 @@ import {
 import { ChatPanel } from "~/components/ChatPanel/ChatPanel";
 import { filesHub, gameHub, lobbyHub } from "~/api";
 import { useAppSelector } from "~/hooks";
-import { AccountRole, type Lobby } from "~/models";
+import { type Lobby } from "~/models";
 import { gameSlice, type Dispatch } from "~/redux";
-
-function tokenHasAdminRole(token: string) {
-    try {
-        return jwtDecode<{ role?: string }>(token).role === "admin";
-    } catch {
-        return false;
-    }
-}
 
 function getAnswerFileError(file: File) {
     if (file.size > 10 * 1024 * 1024) {
@@ -142,8 +133,7 @@ export function GamePage() {
     const isAnswerDisabled = isUploadingAnswer || submittedAnswerRound === progress?.round;
     const currentRound = progress?.round ?? lobby?.round ?? 0;
     const isHost = lobby?.info.host_username.toLowerCase() === auth.account.username.toLowerCase();
-    const isAdmin = auth.account.role === AccountRole.Admin || tokenHasAdminRole(auth.accessToken);
-    const canStart = isHost && isAdmin;
+    const canStart = isHost;
     const phaseLabel = progress
         ? {
               assigning_roles: "Preparing round",
@@ -273,7 +263,7 @@ export function GamePage() {
     };
 
     const resetFinishedGame = async () => {
-        if (!isAdmin || !isHost) {
+        if (!isHost) {
             return;
         }
 
@@ -374,12 +364,6 @@ export function GamePage() {
                                                     ? "Retry game start"
                                                     : "Start game"}
                                             </Button>
-                                        )}
-                                        {isHost && !canStart && (
-                                            <Alert color="yellow" title="Game start unavailable">
-                                                The current game-start API requires the lobby host
-                                                to have an admin account.
-                                            </Alert>
                                         )}
                                     </Stack>
                                 </Card>
@@ -653,7 +637,7 @@ export function GamePage() {
                                             {resetGameError}
                                         </Alert>
                                     )}
-                                    {isAdmin && isHost && (
+                                    {isHost && (
                                         <Button
                                             onClick={() => void resetFinishedGame()}
                                             loading={isResettingGame}
