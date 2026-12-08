@@ -1,5 +1,7 @@
 import asyncio
+import io
 import json
+import re
 from uuid import UUID
 
 import httpx
@@ -10,6 +12,7 @@ from google.api_core.exceptions import NotFound
 
 from api.config import Settings
 from api.main import create_app
+from api.logging import attach_trace_id, logger
 from api.models import UploadEvent
 from api.proxies.orchestrator import get_orchestrator_proxy
 from api.routers.file import MAX_IMAGE_BYTES
@@ -80,6 +83,54 @@ def test_upload_download_and_delete(client_and_store):
     assert client.get(f"/files/{image_key}").status_code == 404
 
 
+def test_request_log_and_trace_header():
+    output = io.StringIO()
+    handler = logger.handlers[0]
+    original_stream = handler.setStream(output)
+    try:
+        with TestClient(create_app()) as client:
+            response = client.get("/", headers={"X-Trace-ID": "request-123"})
+    finally:
+        handler.setStream(original_stream)
+
+    assert response.headers["X-Trace-ID"] == "request-123"
+    assert re.search(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z "
+        r"\[info\] files_api request-123 request method=GET path=/ status=200",
+        output.getvalue(),
+    )
+
+
+def test_upload_forwards_trace_id_to_orchestrator():
+    outbound = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        outbound.append(request)
+        return httpx.Response(200)
+
+    app = create_app()
+    app.state.settings = Settings(orchestrator_api_url="http://orchestrator.local")
+    app.dependency_overrides[get_image_store] = FakeStore
+    with TestClient(app) as client:
+        assert attach_trace_id in app.state.http.event_hooks["request"]
+        mocked_http = httpx.AsyncClient(
+            transport=httpx.MockTransport(respond),
+            event_hooks={"request": [attach_trace_id]},
+        )
+        app.state.http = mocked_http
+        response = client.post(
+            "/files/",
+            data={"lobby_id": "abcd1234", "round": "1"},
+            headers={"Authorization": "Bearer player-token", "X-Trace-ID": "upload-123"},
+            files={"file": ("picture.png", b"image bytes", "image/png")},
+        )
+        asyncio.run(mocked_http.aclose())
+
+    assert response.status_code == 201
+    assert response.headers["X-Trace-ID"] == "upload-123"
+    assert outbound[0].headers["X-Trace-ID"] == "upload-123"
+
+
 def test_upload_rejects_invalid_type_and_oversize(client_and_store):
     client, store, proxy = client_and_store
     fields = {"lobby_id": "abcd1234", "round": "1"}
@@ -146,7 +197,10 @@ def test_orchestrator_proxy_uses_shared_client_and_upload_event_contract():
         return httpx.Response(200)
 
     async def send_event():
-        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(respond),
+            event_hooks={"request": [attach_trace_id]},
+        ) as client:
             app = create_app()
             app.state.settings = Settings(orchestrator_api_url="http://orchestrator.local/")
             app.state.http = client

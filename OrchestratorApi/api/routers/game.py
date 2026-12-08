@@ -8,6 +8,7 @@ from redis.exceptions import RedisError
 
 from ..auth import AuthUser
 from ..game_logic import begin_next_round, prepare_next_round, public_progress, record_answer
+from ..logging import logger
 from ..models import (
     AnswerSubmission,
     Game,
@@ -62,11 +63,16 @@ async def save_answer(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Game state unavailable") from exc
     if game is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Game not found")
+    logger.info(
+        "answer_recorded lobby_id=%s round=%s username=%s num_answers=%s",
+        lobby_id, round_number, username, game.num_answers,
+    )
     if game.state == GameState.VOTING:
         try:
             await lobby_proxy.set_state(lobby_id, GameState.VOTING.value)
         except httpx.HTTPError as exc:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Lobby state update failed") from exc
+        logger.info("game_state_changed lobby_id=%s round=%s state=%s", lobby_id, game.round, game.state.value)
     return public_progress(game)
 
 
@@ -127,6 +133,7 @@ async def start_game(
     if existing is not None:
         if existing.state != GameState.WAITING_FOR_PLAYERS:
             await sync_lobby(lobby_proxy, existing)
+            logger.info("game_start_reused lobby_id=%s round=%s state=%s", lobby_id, existing.round, existing.state.value)
             return public_game(existing)
         if lobby.state != "starting" or lobby.round != existing.round:
             raise HTTPException(status.HTTP_409_CONFLICT, "Lobby is not ready for the next round")
@@ -141,6 +148,7 @@ async def start_game(
         if game is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Game not found")
         await sync_lobby(lobby_proxy, game)
+        logger.info("round_started lobby_id=%s round=%s players=%s", lobby_id, game.round, len(game.usernames))
         return public_game(game)
     if lobby.state != "starting":
         raise HTTPException(status.HTTP_409_CONFLICT, "Lobby is not starting")
@@ -167,6 +175,7 @@ async def start_game(
     except RedisError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Game state unavailable") from exc
     await sync_lobby(lobby_proxy, game)
+    logger.info("round_started lobby_id=%s round=%s players=%s", lobby_id, game.round, len(game.usernames))
     return public_game(game)
 
 
@@ -203,6 +212,7 @@ async def start_next_round(
         await lobby_proxy.set_state(lobby_id, GameState.WAITING_FOR_PLAYERS.value)
     except httpx.HTTPError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Lobby state update failed") from exc
+    logger.info("game_state_changed lobby_id=%s round=%s state=%s", lobby_id, game.round, game.state.value)
     return public_game(game)
 
 

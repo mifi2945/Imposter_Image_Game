@@ -1,4 +1,6 @@
 import asyncio
+import io
+import re
 import time
 from uuid import UUID
 
@@ -10,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from api.config import Settings
 from api.main import create_app
+from api.logging import attach_trace_id, logger
 from api.auth import TokenClaims, get_current_user
 from api.models import GameState
 from api.proxies.accounts import AccountsProxy
@@ -50,6 +53,60 @@ def test_health_and_existing_route_stubs():
         assert response.status_code == 401
 
 
+def test_request_log_and_trace_header():
+    output = io.StringIO()
+    handler = logger.handlers[0]
+    original_stream = handler.setStream(output)
+    try:
+        with TestClient(create_app()) as client:
+            response = client.get("/", headers={"X-Trace-ID": "request-123"})
+    finally:
+        handler.setStream(original_stream)
+
+    assert response.headers["X-Trace-ID"] == "request-123"
+    assert re.search(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z "
+        r"\[info\] orchestrator_api request-123 request method=GET path=/ status=200",
+        output.getvalue(),
+    )
+
+
+def test_chat_proxy_forwards_request_trace_id():
+    outbound = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        outbound.append(request)
+        return httpx.Response(201, json={"message": "sent"})
+
+    class FakeServiceTokens:
+        async def headers(self):
+            return {"Authorization": "Bearer service-token"}
+
+    app = create_app()
+    app.state.settings = Settings(chat_api_url="http://chat.local")
+    app.dependency_overrides[get_current_user] = lambda: TokenClaims(
+        sub="alice", exp=9999999999, role="user"
+    )
+    with TestClient(app) as client:
+        assert attach_trace_id in app.state.http.event_hooks["request"]
+        mocked_http = httpx.AsyncClient(
+            transport=httpx.MockTransport(respond),
+            event_hooks={"request": [attach_trace_id]},
+        )
+        app.state.http = mocked_http
+        app.state.service_tokens = FakeServiceTokens()
+        response = client.post(
+            "/message/chat",
+            json={"lobby_id": "abcd1234", "message": "hello"},
+            headers={"X-Trace-ID": "chat-123"},
+        )
+        asyncio.run(mocked_http.aclose())
+
+    assert response.status_code == 201
+    assert response.headers["X-Trace-ID"] == "chat-123"
+    assert outbound[0].headers["X-Trace-ID"] == "chat-123"
+
+
 def test_proxy_factory_uses_app_settings_and_shared_client():
     app = create_app()
     app.state.settings = Settings(files_api_url=None)
@@ -87,7 +144,10 @@ def test_service_token_provider_signs_in_once_and_reuses_unexpired_token():
         return httpx.Response(200, json={"access_token": token})
 
     async def exercise():
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(handle),
+            event_hooks={"request": [attach_trace_id]},
+        ) as client:
             provider = ServiceTokenProvider(
                 client,
                 Settings(accounts_api_url="http://accounts.local", service_account_password="test-password"),

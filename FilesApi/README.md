@@ -60,6 +60,8 @@ The service owns its `pyproject.toml` and `uv.lock`. Its Dockerfile uses Python
 In GKE, the Deployment supplies `ORCHESTRATOR_API_URL` with Orchestrator's
 internal Kubernetes DNS name. After storing an image, Files calls Orchestrator's
 `POST /game/upload` with the image key, lobby ID, round, and player's bearer token.
+Files forwards the request's `X-Trace-ID` to Orchestrator and includes it in
+its response and one-line logs; it generates an ID when none is supplied.
 Orchestrator verifies the token and records the answer for that player. The Files API stores `lobby_id` and `round` as object metadata;
 it does not yet list by lobby or validate image contents beyond MIME type and
 size. Add authentication before exposing write or delete endpoints outside the

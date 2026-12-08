@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from redis.exceptions import RedisError
 
 from ..game_logic import public_progress, record_lobby_votes
+from ..logging import logger
 from ..models import GameProgress
 from ..proxies.lobby import LobbyProxy, get_lobby_proxy
 from ..store import GameStore, get_game_store
@@ -43,4 +44,8 @@ async def advance_after_lobby_vote(
     if game is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Game not found")
     await sync_lobby(lobby_proxy, game)
+    logger.info(
+        "votes_updated lobby_id=%s round=%s num_votes=%s state=%s",
+        lobby_id, round, game.num_votes, game.state.value,
+    )
     return public_progress(game)

@@ -27,7 +27,7 @@ The service owns its `pyproject.toml` and `uv.lock`. Its Dockerfile uses Python
 `api.routers`; `api.proxies` holds downstream service clients. Set
 `FILES_API_URL`, `LOBBY_API_URL`, `QUESTIONS_API_URL`, `ACCOUNTS_API_URL`, and
 `CHAT_API_URL` to the services' base URLs when developing locally. The GKE
-The GKE Deployment supplies these using internal Kubernetes DNS names.
+Deployment supplies these using internal Kubernetes DNS names.
 The Accounts points-write proxy still awaits its request contract. Set
 `REDIS_URL` for game state storage. Authenticated `POST /message/chat`
 sends a lobby message to ChatApi using Orchestrator's service token and the
@@ -73,8 +73,11 @@ message under their name. Questions accepts any verified service-role JWT on
 `GET /questions/round`; question creation and deletion remain admin only.
 Without the password or if sign-in fails, dependent requests return 503.
 Lobby's start route can be retried after a failed call. Lobby's internal state, round,
-and vote-read routes are currently unauthenticated and should be secured before
-exposure outside the cluster.
+and vote-read routes now require a service-role JWT; Orchestrator sends its
+service-account JWT to those routes.
+Requests use `X-Trace-ID` for correlated logs. Orchestrator keeps a valid
+incoming ID or generates one, returns it in the response, and forwards it to
+downstream HTTP services.
 The Orchestrator manifest applies its own Redis StatefulSet; local runs need
 Redis available at `REDIS_URL`. Browser clients need a reachable Orchestrator
 URL and `CORS_ORIGINS` set to the frontend origin.
