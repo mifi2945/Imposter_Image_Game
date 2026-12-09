@@ -28,8 +28,7 @@ The service owns its `pyproject.toml` and `uv.lock`. Its Dockerfile uses Python
 `FILES_API_URL`, `LOBBY_API_URL`, `QUESTIONS_API_URL`, `ACCOUNTS_API_URL`, and
 `CHAT_API_URL` to the services' base URLs when developing locally. The GKE
 Deployment supplies these using internal Kubernetes DNS names.
-The Accounts points-write proxy still awaits its request contract. Set
-`REDIS_URL` for game state storage. Authenticated `POST /message/chat`
+Set `REDIS_URL` for game state storage. Authenticated `POST /message/chat`
 sends a lobby message to ChatApi using Orchestrator's service token and the
 verified player's username.
 Lobby's `POST /lobbies/{lobby_id}/start` marks a lobby as `starting` and calls
@@ -57,15 +56,20 @@ with the impostor's username and Lobby's voter-to-suspect map. Orchestrator
 fetches only one question pair at a time from Questions and keeps the IDs used
 by this game. Questions excludes those IDs when selecting a later round. If no
 unused pair remains, the lobby start request returns 409 and the lobby stays
-open for players. Reopening the lobby clears the previous round's result; round
-history and scoring are not stored yet.
+open for players. When the final vote arrives, each player who voted for the
+impostor earns one point; the impostor earns one point for every vote for someone
+else. Orchestrator sends the round's awards to Accounts before marking Lobby
+finished. Accounts increments totals atomically and records the round so
+retries cannot award it twice. Reopening the lobby clears the previous round's
+result; Orchestrator does not retain round history, while Accounts retains the
+award record and cumulative scores.
 
 Accounts exposes `POST /create_service_account` (localhost only) and
 `POST /sign_in_service_account`. Create an account named `accounts`
 once, then set `SERVICE_ACCOUNT_PASSWORD` to its password. Orchestrator uses the
 player's JWT to verify incoming requests, signs in to Accounts as `accounts`,
 and caches its service JWT for up to one week. All outbound proxy calls to Lobby,
-Questions, Files, Chat, and Accounts' public-key endpoint carry that JWT.
+Questions, Files, Chat, and Accounts carry that JWT.
 The Accounts sign-in request itself uses the configured name and password.
 For chat, Orchestrator also sends the verified player's username as
 `X-Acting-User`; Chat checks that player's lobby membership and stores the

@@ -15,7 +15,7 @@ from api.main import create_app
 from api.logging import attach_trace_id, logger
 from api.auth import TokenClaims, get_current_user
 from api.models import GameState
-from api.proxies.accounts import AccountsProxy
+from api.proxies.accounts import AccountsProxy, get_accounts_proxy
 from api.proxies.chat import ChatProxy
 from api.proxies.files import FilesProxy, get_files_proxy
 from api.proxies.lobby import LobbyProxy
@@ -176,6 +176,8 @@ def test_known_proxy_routes_and_auth_header():
             return httpx.Response(200, content=b"image", headers={"content-type": "image/png"})
         if request.url.path == "/public_key":
             return httpx.Response(200, json="PUBLIC KEY")
+        if request.url.path == "/stats/award-round":
+            return httpx.Response(200, json={"awarded": True})
         if request.url.path == "/lobbies/42":
             return httpx.Response(200, json={"code": "ABCD"})
         if request.url.path == "/lobbies/42/votes/1":
@@ -204,6 +206,7 @@ def test_known_proxy_routes_and_auth_header():
             }
             accounts = AccountsProxy(client, "http://accounts.local", tokens)
             assert await accounts.get_public_key() == "PUBLIC KEY"
+            await accounts.award_round("42", 1, {"alice": 1})
             chat_message = await ChatProxy(client, "http://chat.local", tokens).send_message(
                 "42", "hello", "alice"
             )
@@ -220,6 +223,7 @@ def test_known_proxy_routes_and_auth_header():
         ("GET", "/lobbies/42/votes/1"),
         ("GET", "/questions/round"),
         ("GET", "/public_key"),
+        ("POST", "/stats/award-round"),
         ("POST", "/messages"),
     ]
     assert all(
@@ -227,8 +231,9 @@ def test_known_proxy_routes_and_auth_header():
         for request in calls
     )
     assert list(calls[6].url.params.multi_items()) == [("exclude_ids", "1"), ("exclude_ids", "2")]
-    assert calls[8].headers["x-acting-user"] == "alice"
-    assert calls[8].content == b'{"lobby_id":"42","message":"hello"}'
+    assert calls[9].headers["x-acting-user"] == "alice"
+    assert calls[9].content == b'{"lobby_id":"42","message":"hello"}'
+    assert calls[8].content == b'{"lobby_id":"42","round":1,"points":{"alice":1}}'
     assert calls[3].content == b'{"round":1}'
     assert calls[4].content == b'{"state":"voting"}'
 
@@ -275,6 +280,21 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
                 "non_impostor_question": {"id": question_ids[1], "category": "food", "question": "Regular?"},
             }
 
+    class FakeAccounts:
+        def __init__(self):
+            self.awards = {}
+            self.fail_next = False
+
+        async def award_round(self, lobby_id, round_number, points):
+            if self.fail_next:
+                self.fail_next = False
+                raise httpx.ConnectError("Accounts unavailable")
+            key = (lobby_id, round_number)
+            if key in self.awards:
+                assert self.awards[key] == points
+            else:
+                self.awards[key] = points.copy()
+
     class FakeStore:
         game = None
 
@@ -296,12 +316,14 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
     store = FakeStore()
     lobby = FakeLobby()
     questions = FakeQuestions()
+    accounts = FakeAccounts()
     current_user = {"sub": "host", "role": "user"}
     app.dependency_overrides[get_current_user] = lambda: TokenClaims(
         sub=current_user["sub"], exp=9999999999, role=current_user["role"]
     )
     app.dependency_overrides[get_lobby_proxy] = lambda: lobby
     app.dependency_overrides[get_questions_proxy] = lambda: questions
+    app.dependency_overrides[get_accounts_proxy] = lambda: accounts
     app.dependency_overrides[get_game_store] = lambda: store
 
     with TestClient(app) as client:
@@ -345,11 +367,19 @@ def test_start_assigns_one_impostor_and_only_returns_each_players_question():
         for username in store.game.usernames:
             suspect = next(other for other in store.game.usernames if other != username)
             lobby.votes.setdefault(1, {})[username] = suspect
+            if len(lobby.votes[1]) == len(store.game.usernames):
+                accounts.fail_next = True
             response = client.post("/votes/abcd1234/advance?round=1")
-            assert response.status_code == 200
+            if len(lobby.votes[1]) == len(store.game.usernames):
+                assert response.status_code == 503
+                assert lobby.state == "voting"
+                assert client.post("/votes/abcd1234/advance?round=1").status_code == 200
+            else:
+                assert response.status_code == 200
         assert store.game.round == 1
         assert store.game.state == GameState.FINISHED
         assert (lobby.state, lobby.round) == ("finished", 1)
+        assert sum(accounts.awards[("abcd1234", 1)].values()) == len(store.game.usernames)
         finished_progress = client.post("/votes/abcd1234/advance?round=1").json()
         assert finished_progress["state"] == "finished"
         assert finished_progress["round_result"] == {

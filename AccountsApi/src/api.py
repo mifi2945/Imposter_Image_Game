@@ -29,6 +29,7 @@ db = firestore.AsyncClient(project=os.environ.get("PROJECT", "impostor-image-gam
 LOCALHOST_IPS = {"127.0.0.1", "::1"}
 DB_COLLECTION = "users"
 SERVICE_COLLECTION = "service_accounts"
+ROUND_AWARDS_COLLECTION = "round_awards"
 
 def verify_localhost(request: Request):
     client_host = request.client.host if request.client else None
@@ -242,6 +243,26 @@ async def set_stats(account: AccountStat):
     await doc.update({"points": account.points})
     new_points = (await doc.get(["points"])).get("points")
     return {"points": new_points}
+
+
+@app.post("/stats/award-round", dependencies=[Depends(verify_service_account)])
+async def award_round(award: RoundAward):
+    """Apply one round's score increments atomically, even if the caller retries."""
+    marker = db.collection(ROUND_AWARDS_COLLECTION).document(f"{award.lobby_id}:{award.round}")
+    batch = db.batch()
+    batch.create(marker, {"points": award.points})
+    for username, points in award.points.items():
+        batch.update(db.collection(DB_COLLECTION).document(username), {"points": firestore.Increment(points)})
+    try:
+        await batch.commit()
+    except google.cloud.exceptions.Conflict:
+        previous = await marker.get()
+        if previous.exists and previous.get("points") == award.points:
+            return {"awarded": False}
+        raise HTTPException(status.HTTP_409_CONFLICT, "Round already awarded with different points")
+    except google.cloud.exceptions.NotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "A player account does not exist") from exc
+    return {"awarded": True}
 
 
 @app.post("/create_service_account", dependencies=[Depends(verify_localhost)], status_code=status.HTTP_201_CREATED)

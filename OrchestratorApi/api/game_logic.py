@@ -70,6 +70,18 @@ def prepare_next_round(game: Game, expected_round: int) -> Game:
     return updated
 
 
+def round_points(game: Game) -> dict[str, int]:
+    """Award correct voters and give the impostor one point per incorrect vote."""
+    if game.state != GameState.FINISHED or game.round_result is None:
+        raise ValueError("Round is not finished")
+    impostor = game.round_result.impostor_username
+    points: dict[str, int] = {}
+    for voter, suspect in game.round_result.votes.items():
+        recipient = voter if suspect == impostor else impostor
+        points[recipient] = points.get(recipient, 0) + 1
+    return points
+
+
 def begin_next_round(
     game: Game, questions: RoundQuestions, expected_round: int, usernames: list[str]
 ) -> Game:

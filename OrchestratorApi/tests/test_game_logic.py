@@ -11,6 +11,7 @@ from api.game_logic import (
     public_progress,
     record_answer,
     record_lobby_votes,
+    round_points,
 )
 from api.models import Game, GameState, Question, RoundQuestions
 from api.store import GameStore
@@ -113,6 +114,17 @@ def test_public_progress_reveals_round_result_only_when_finished():
     assert progress.actual_question == game.non_impostor_question
     assert progress.round_result.impostor_username == "alice"
     assert progress.round_result.votes == {"alice": "bob", "bob": "alice"}
+
+
+def test_round_points_awards_correct_voters_and_impostor_for_wrong_votes():
+    game = make_game().model_copy(update={
+        "state": GameState.VOTING,
+        "usernames": ["alice", "bob", "charlie", "dave"],
+    })
+    finished = record_lobby_votes(game, 1, {
+        "alice": "bob", "bob": "alice", "charlie": "bob", "dave": "alice",
+    })
+    assert round_points(finished) == {"alice": 2, "bob": 1, "dave": 1}
 
 
 def test_stale_round_and_nonmember_are_rejected():

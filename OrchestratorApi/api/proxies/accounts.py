@@ -20,9 +20,13 @@ class AccountsProxy(ServiceProxy):
             raise ValueError("Accounts public key payload must be PEM text")
         return payload
 
-    async def award_points(self, username: str, points: int) -> None:
-        """TODO: Accounts API does not yet expose an endpoint to award points."""
-        raise NotImplementedError("Accounts points endpoint is not defined")
+    async def award_round(self, lobby_id: str, round_number: int, points: dict[str, int]) -> None:
+        response = await self.client.post(
+            f"{self.base_url}/stats/award-round",
+            json={"lobby_id": lobby_id, "round": round_number, "points": points},
+            headers=await self.service_tokens.headers(),
+        )
+        response.raise_for_status()
 
 
 def get_accounts_proxy(request: Request) -> AccountsProxy:

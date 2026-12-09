@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field
 from enum import Enum
 import datetime
+from typing import Annotated
 
 class Role(str, Enum):
     USER = "user"
@@ -18,6 +19,11 @@ class RefreshBody(BaseModel):
 class AccountStat(BaseModel):
     username: str = Field(min_length=3, max_length=111, pattern=r'^\w+$')
     points: int = Field(ge=0)
+
+class RoundAward(BaseModel):
+    lobby_id: str = Field(min_length=1, pattern=r'^[A-Za-z0-9_-]+$')
+    round: int = Field(ge=1)
+    points: dict[str, Annotated[int, Field(gt=0)]] = Field(min_length=1, max_length=499)
 
 class AccountDB(BaseModel):
     role: Role = Role.USER
