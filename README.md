@@ -33,6 +33,9 @@ service uses generated development signing keys. Stop the services with
 The APIs allow the local Vite origins for browser requests; deployments should
 set each API's `CORS_ORIGINS` to the frontend's public origin.
 
+[Load tests](./load-tests/README.md) explains the local k6 scripts and the
+manual Cloud Build run against the GKE service DNS names.
+
 Game Flow
 1. Game starts
 2. Main Loop

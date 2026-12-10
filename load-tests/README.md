@@ -1,117 +1,123 @@
 # k6 load tests
 
-Run these from the repository root. The tests send real HTTP requests; they do not
-mock any service. Start with a low rate, then increase it until latency, errors,
-or `dropped_iterations` rise. Use a test environment for `round.js`: it creates
-Accounts users and, in `files` mode, writes images to the configured bucket.
-The script removes its lobby members and successfully uploaded images after
-each round, but Accounts has no user-deletion endpoint, so test users remain.
+`health.js` measures one API's health endpoint. `round.js` runs a complete game
+through Accounts, Lobby, Orchestrator, Chat, and Questions (through
+Orchestrator). It uses a constant arrival rate: `ROUNDS_PER_SECOND` is complete
+games per second, not player or HTTP requests per second. k6 reports actual
+`http_reqs` per second and `dropped_iterations`.
 
-## What is measured
+The round test can use `ANSWER_MODE=direct` to submit synthetic image keys and
+avoid image storage, or `ANSWER_MODE=files` to upload/download/delete a tiny PNG
+through Files and Cloud Storage. The latter is the default for Cloud Build.
+The tiny image measures API/storage operations, not realistic image bandwidth.
+Each game is driven sequentially by one k6 VU, while separate games run
+concurrently. This provides a complete-game throughput test, not a simulation
+of independently timing every player action or browser/WebSocket behavior.
+Player sign-ins happen once during k6 setup, so Accounts is not under sustained
+authentication load during the game iterations.
 
-- `health.js` sends one request per iteration to one service's health endpoint.
-  This measures an HTTP baseline, not game throughput.
-- `round.js` creates one lobby per iteration, joins 2–20 players, starts a game,
-  fetches each private question, submits answers, casts votes, and checks the
-  finished result. It exercises Accounts, Lobby, Questions (through Orchestrator),
-  Orchestrator, Redis, PostgreSQL, and Firestore. It uses one fresh set of player
-  accounts per k6 virtual user and reuses those accounts across rounds. The
-  first round on each VU includes account creation time.
-- `ANSWER_MODE=direct` (default) submits synthetic image keys to Orchestrator.
-  It isolates the game flow from image storage. `ANSWER_MODE=files` uploads and
-  downloads a tiny PNG through Files, then deletes it after the round. This
-  exercises Cloud Storage too, but the tiny image does not represent realistic
-  image bandwidth. Replace the PNG in `round.js` if image size is the variable
-  you want to measure.
+## Run manually in the GKE cluster
 
-Both scripts use a fixed arrival rate. `RATE` is health requests per second;
-`ROUNDS_PER_SECOND` is *complete games started per second*, each of which makes
-many HTTP requests. k6 reports actual `http_reqs` per second and
-`dropped_iterations` when it cannot sustain the target rate.
-
-## Prerequisites
-
-Install [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) or use the
-Docker commands below. For local testing, run `docker compose up --build` and
-ensure a normal game works first. `round.js` needs an Orchestrator service-account
-password configured as described in
-[Orchestrator deployment notes](../OrchestratorApi/DEPLOYMENT.md#orchestrator-service-account)
-and at least two unused Questions in the same category. Each iteration creates
-a new game, so the same question pair may be reused in another game. The
-`files` mode also needs Files to have working bucket credentials; the local
-Compose configuration alone does not emulate Cloud Storage.
-
-## Native k6
-
-The defaults target the Compose ports on `127.0.0.1`. These examples use Bash:
+The Cloud Build config starts a temporary k6 Kubernetes Job in the cluster.
+That lets k6 use the service DNS names for the independently deployed APIs;
+the services do not need public ingress. The Cloud Build service account needs
+access to Secret Manager and Kubernetes permission to create/read/delete Jobs,
+ConfigMaps, and Secrets in the `load-tests` namespace. The namespace must
+exist:
 
 ```bash
-k6 run -e SERVICE=orchestrator -e RATE=10 -e DURATION=30s \
-  --summary-export=load-tests/results/health-summary.json load-tests/health.js
-
-k6 run -e ROUNDS_PER_SECOND=1 -e DURATION=1m -e PLAYERS=3 \
-  --summary-export=load-tests/results/round-summary.json load-tests/round.js
-
-k6 run -e ROUNDS_PER_SECOND=1 -e DURATION=1m -e ANSWER_MODE=files \
-  --summary-export=load-tests/results/files-round-summary.json load-tests/round.js
+kubectl create namespace load-tests
 ```
 
-Set `PRE_ALLOCATED_VUS` and `MAX_VUS` high enough for the rate you request.
-For example, if a round takes 5 seconds at 2 rounds/s, start with at least 10
-VUs. Increase one load variable at a time and repeat each run. Set
-`ROUND_P95_MS` (default 15000) or `P95_MS` for the health test (default 1000)
-to change the pass/fail latency threshold.
-
-For deployed services, set `ACCOUNTS_URL`, `LOBBY_URL`,
-`ORCHESTRATOR_URL`, and optionally `FILES_URL` to reachable base URLs. They
-can be public gateway paths such as `https://example.com/api/lobby`, or local
-`kubectl port-forward` addresses. Questions is called internally by
-Orchestrator, so k6 does not need its URL. To test a single deployed service's
-health endpoint, set `SERVICE` and `BASE_URL` instead. Use native k6 when
-targeting loopback-only port forwards.
-
-## k6 in Docker with local Compose
-
-Run the containers first. The k6 container joins their Compose network and
-uses service DNS names, so it does not depend on host port forwarding:
+Create at least 32 dedicated AccountsApi users for the default profile
+(`MAX_VUS=8`, `PLAYERS=4`). The helper creates users through `POST /sign_up`
+and prints a JSON credentials array; signup tokens are not printed:
 
 ```bash
-docker compose up -d --build
-
-docker run --rm --network imposter-image-game_default \
-  --mount "type=bind,source=$PWD/load-tests,target=/scripts,readonly" \
-  -e SERVICE=orchestrator -e BASE_URL=http://orchestrator-api:8080 \
-  -e RATE=10 -e DURATION=30s \
-  grafana/k6:latest run /scripts/health.js
-
-docker run --rm --network imposter-image-game_default \
-  --mount "type=bind,source=$PWD/load-tests,target=/scripts,readonly" \
-  -e ACCOUNTS_URL=http://accounts-api:8000 \
-  -e LOBBY_URL=http://lobby-api:8080 \
-  -e ORCHESTRATOR_URL=http://orchestrator-api:8080 \
-  -e FILES_URL=http://files-api:8080 \
-  -e ROUNDS_PER_SECOND=1 -e DURATION=1m \
-  grafana/k6:latest run /scripts/round.js
+python3 load-tests/create_test_users.py \
+  --accounts-url "http://127.0.0.1:8000" \
+  --count 32
 ```
 
-The Docker image must be able to reach the same backend dependencies as the
-services. For a deployed cluster, use native k6 with public URLs or local
-port forwards rather than this Compose network command.
+Use the AccountsApi URL that is reachable from your machine. Keep the output
+private, then store the entire JSON array as the value for the Secret Manager
+secret `loadtest-user-credentials` in the same project used by Cloud Build:
 
-## Reading the results
+```bash
+gcloud secrets create loadtest-user-credentials \
+  --project="$PROJECT_ID" \
+  --replication-policy=automatic
 
-Record `http_reqs` (actual requests/s), `http_req_failed`, p95/p99
-`http_req_duration`, `rounds_completed`, `round_success`,
-`round_duration_ms`, and `dropped_iterations` for each run. The requests carry
-`service` and `operation` tags, so raw metrics can be split by service or
-route. Compare the health baseline with `direct` and `files` rounds to see
-which extra dependencies reduce throughput. A successful run should have
-`round_success` near 100% and no dropped iterations; a high target with many
-dropped iterations is a load-generator capacity limit, not a measured server
-throughput result.
+gcloud secrets versions add loadtest-user-credentials \
+  --project="$PROJECT_ID" \
+  --data-file=/secure/path/loadtest-users.json
+```
 
-Run the test from a separate machine when measuring GKE capacity, and note
-that k6's network path and any ingress or port forward will be part of the
-measurement. The 1x1 PNG mode mainly measures request and storage operation
-latency; test realistic file sizes separately before making claims about image
-throughput.
+If that secret already exists, skip `secrets create` and add a version. Grant
+the Cloud Build service account `roles/secretmanager.secretAccessor` on this
+secret. These test accounts remain in AccountsApi because it has no user-delete
+endpoint; reuse the same credentials for later runs.
+
+From the repository root, invoke the separate load-test build manually. The
+defaults below use the internal service names in the checked-in Kubernetes
+manifests and run one files-mode game per second for one minute:
+
+```bash
+gcloud builds submit . \
+  --project="$PROJECT_ID" \
+  --region=us-central1 \
+  --config=load-tests/cloudbuild.yaml \
+  --substitutions="_CLUSTER_NAME=imposter-cluster,_CLUSTER_LOCATION=us-central1,_ROUNDS_PER_SECOND=1,_DURATION=1m,_PLAYERS=4,_ANSWER_MODE=files,_PRE_ALLOCATED_VUS=2,_MAX_VUS=8,_ROUND_P95_MS=15000"
+```
+
+The Cloud Build service account also needs permission to use the target GKE
+cluster. Override the API URL substitutions if service DNS names differ. Do not
+overlap runs using the same accounts. Start conservatively and only raise the
+arrival rate after inspecting the previous result.
+
+The k6 Job runs inside the cluster, so its CPU and memory use contributes to
+cluster load and can compete with the application. The Job requests 500m CPU
+and 512 MiB and can use up to 2 CPU and 2 GiB. If your cluster has a separate
+node pool for tooling, schedule the Job there before using results as an
+application capacity limit. If not, report the test as measuring the
+application and in-cluster generator together.
+
+Cloud Build logs contain k6's summaries: `http_reqs`, failed requests, p95/p99
+latency, `rounds_completed`, `round_success`, `round_duration_ms`, and
+`dropped_iterations`. The summary also breaks out `http_reqs`, errors, and
+latency for each API that k6 calls directly, using the `service` tag. These
+per-service request rates help explain how complete-game throughput translates
+to HTTP load. Calls made internally by one API to another are not counted as
+separate k6 requests; use service logs and GKE/Cloud Monitoring metrics to
+identify those downstream bottlenecks.
+
+The application requests carry an `X-Trace-ID` per game. Use that ID to
+correlate Orchestrator and downstream service log entries in Cloud Logging.
+Compare the k6 output with pod CPU/memory, restarts, Redis, PostgreSQL,
+Firestore, Cloud Storage, and node metrics. A high requested rate with dropped
+iterations means the generator did not achieve that game rate. The initial
+thresholds are guardrails, not a service-level objective.
+
+## Local runs
+
+Start the app with `docker compose up --build`, then run:
+
+```bash
+k6 run -e SERVICE=orchestrator -e RATE=10 -e DURATION=30s load-tests/health.js
+```
+
+Generate or export `TEST_USERS_JSON` with at least `MAX_VUS * PLAYERS` users,
+then run the round test against Compose:
+
+```bash
+export TEST_USERS_JSON="$(python3 load-tests/create_test_users.py \
+  --accounts-url http://127.0.0.1:8000 --count 32)"
+k6 run \
+  -e TEST_USERS_JSON \
+  -e ROUNDS_PER_SECOND=1 -e DURATION=1m -e PLAYERS=4 \
+  -e PRE_ALLOCATED_VUS=2 -e MAX_VUS=8 -e ANSWER_MODE=direct \
+  load-tests/round.js
+```
+
+Use `ANSWER_MODE=files` only when Files has valid Cloud Storage credentials; the
+local Compose configuration does not emulate Cloud Storage.

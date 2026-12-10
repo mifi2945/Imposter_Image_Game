@@ -11,17 +11,32 @@ const urls = {
   orchestrator: (__ENV.ORCHESTRATOR_URL || 'http://127.0.0.1:8002').replace(/\/$/, ''),
 };
 const answerMode = __ENV.ANSWER_MODE || 'direct';
-const playersPerGame = Number(__ENV.PLAYERS || 3);
+const playersPerGame = Number(__ENV.PLAYERS || 4);
 const rate = Number(__ENV.ROUNDS_PER_SECOND || 1);
-const preAllocatedVUs = Number(__ENV.PRE_ALLOCATED_VUS || 5);
-const maxVUs = Number(__ENV.MAX_VUS || 30);
+const preAllocatedVUs = Number(__ENV.PRE_ALLOCATED_VUS || 2);
+const maxVUs = Number(__ENV.MAX_VUS || 8);
+const maxTestUsers = 100;
 if (!['direct', 'files'].includes(answerMode)) {
   throw new Error('ANSWER_MODE must be direct or files');
 }
 if (!Number.isInteger(playersPerGame) || playersPerGame < 2 || playersPerGame > 20 ||
     !Number.isInteger(rate) || rate < 1 || !Number.isInteger(preAllocatedVUs) ||
-    preAllocatedVUs < 1 || !Number.isInteger(maxVUs) || maxVUs < preAllocatedVUs) {
-  throw new Error('PLAYERS must be 2-20; ROUNDS_PER_SECOND and VU counts must be positive integers');
+    preAllocatedVUs < 1 || !Number.isInteger(maxVUs) || maxVUs < preAllocatedVUs ||
+    maxVUs * playersPerGame > maxTestUsers) {
+  throw new Error('PLAYERS must be 2-20, VU counts must be positive integers, and MAX_VUS * PLAYERS cannot exceed 100');
+}
+
+const thresholds = {
+  round_success: ['rate>0.95'],
+  http_req_failed: ['rate<0.05'],
+  round_duration_ms: [`p(95)<${Number(__ENV.ROUND_P95_MS || 15000)}`],
+};
+const measuredServices = ['accounts', 'lobby', 'orchestrator'];
+if (answerMode === 'files') measuredServices.push('files');
+for (const service of measuredServices) {
+  thresholds[`http_reqs{service:${service}}`] = ['count>0'];
+  thresholds[`http_req_failed{service:${service}}`] = ['rate<0.05'];
+  thresholds[`http_req_duration{service:${service}}`] = ['p(95)<30000'];
 }
 
 export const options = {
@@ -36,15 +51,7 @@ export const options = {
       gracefulStop: '1m',
     },
   },
-  thresholds: {
-    round_success: ['rate>0.95'],
-    http_req_failed: ['rate<0.05'],
-    round_duration_ms: [`p(95)<${Number(__ENV.ROUND_P95_MS || 15000)}`],
-    'http_req_duration{service:accounts}': ['p(95)<30000'],
-    'http_req_duration{service:lobby}': ['p(95)<30000'],
-    'http_req_duration{service:orchestrator}': ['p(95)<30000'],
-    ...(answerMode === 'files' ? { 'http_req_duration{service:files}': ['p(95)<30000'] } : {}),
-  },
+  thresholds,
 };
 
 const roundsCompleted = new Counter('rounds_completed');
@@ -53,13 +60,19 @@ const roundDuration = new Trend('round_duration_ms');
 
 // A valid 1x1 red PNG. Only used for ANSWER_MODE=files.
 const png = encoding.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
-const runId = (__ENV.RUN_ID || crypto.randomUUID().replace(/-/g, '').slice(0, 12)).toLowerCase();
+
+function uuidV4() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+    const randomNibble = Math.floor(Math.random() * 16);
+    const value = character === 'x' ? randomNibble : (randomNibble & 0x3) | 0x8;
+    return value.toString(16);
+  });
+}
+
+const runId = (__ENV.RUN_ID || uuidV4().replace(/-/g, '').slice(0, 12)).toLowerCase();
 if (!/^[a-z0-9_]{1,30}$/.test(runId)) {
   throw new Error('RUN_ID must contain 1-30 lowercase letters, digits, or underscores');
 }
-const password = __ENV.PLAYER_PASSWORD || `k6_${runId}_password!`;
-let players;
-let playerGeneration = 0;
 
 function params(service, operation, token, json = false, traceId = null) {
   const headers = {};
@@ -87,32 +100,61 @@ function jsonPost(service, path, body, token, operation, traceId) {
   );
 }
 
-function getPlayers() {
-  if (players) return players;
-  const vuId = exec.vu.idInTest;
-  const generation = playerGeneration++;
-  const registered = [];
-  for (let index = 0; index < playersPerGame; index += 1) {
-    const username = `k6_${runId}_v${vuId}_g${generation}_p${index}`;
-    const response = requireStatus(
-      jsonPost('accounts', '/sign_up', { username, password }, null, 'sign_up'),
-      201,
-      'sign_up',
-    );
-    const token = response.json('access_token');
-    if (!token) throw new Error('Accounts sign_up returned no access_token');
-    registered.push({ username, token });
+export function setup() {
+  let accounts;
+  try {
+    accounts = JSON.parse(__ENV.TEST_USERS_JSON || '');
+  } catch {
+    throw new Error('TEST_USERS_JSON must be a JSON array of {username, password} objects');
   }
-  players = registered;
-  return players;
+  const requiredAccounts = maxVUs * playersPerGame;
+  if (!Array.isArray(accounts) || accounts.length < requiredAccounts) {
+    throw new Error(`TEST_USERS_JSON must contain at least ${requiredAccounts} accounts for MAX_VUS and PLAYERS`);
+  }
+
+  const selectedAccounts = accounts.slice(0, requiredAccounts);
+  const usernames = new Set();
+  for (const account of selectedAccounts) {
+    if (typeof account.username !== 'string' || !/^[a-z0-9_]+$/.test(account.username) ||
+        typeof account.password !== 'string' || account.password.length < 5 ||
+        usernames.has(account.username)) {
+      throw new Error('Test accounts must have unique lowercase usernames and valid passwords');
+    }
+    usernames.add(account.username);
+  }
+
+  const responses = http.batch(selectedAccounts.map((account) => ({
+    method: 'POST',
+    url: `${urls.accounts}/sign_in`,
+    body: JSON.stringify({ username: account.username, password: account.password }),
+    params: params('accounts', 'sign_in', null, true),
+  })));
+  const players = selectedAccounts.map((account, index) => {
+    const response = requireStatus(responses[index], 200, 'sign_in');
+    const token = response.json('access_token');
+    if (typeof token !== 'string' || !token) {
+      throw new Error(`Accounts sign_in returned no access_token for ${account.username}`);
+    }
+    return { username: account.username, token };
+  });
+  return { players };
 }
 
-function submitAnswer(player, lobbyId, round, traceId) {
+function getPlayers(data) {
+  const firstIndex = (exec.vu.idInTest - 1) * playersPerGame;
+  const group = data.players.slice(firstIndex, firstIndex + playersPerGame);
+  if (group.length !== playersPerGame) {
+    throw new Error(`No complete test-player group configured for VU ${exec.vu.idInTest}`);
+  }
+  return group;
+}
+
+function submitAnswer(player, lobbyId, round, traceId, imageKeys) {
   if (answerMode === 'direct') {
     requireStatus(
       jsonPost(
         'orchestrator', `/game/${lobbyId}/answer`,
-        { round, image_key: crypto.randomUUID() }, player.token, 'answer', traceId,
+        { round, image_key: uuidV4() }, player.token, 'answer', traceId,
       ),
       200,
       'answer',
@@ -131,6 +173,7 @@ function submitAnswer(player, lobbyId, round, traceId) {
   );
   const imageKey = response.json('image_key');
   if (!imageKey) throw new Error('Files upload returned no image_key');
+  imageKeys.push(imageKey);
   requireStatus(
     http.get(`${urls.files}/files/${imageKey}`, params('files', 'download', player.token, false, traceId)),
     200,
@@ -158,8 +201,8 @@ function cleanup(lobbyId, joined, imageKeys, traceId) {
   }
 }
 
-export default function () {
-  const traceId = crypto.randomUUID();
+export default function (data) {
+  const traceId = uuidV4();
   const joined = [];
   const imageKeys = [];
   let lobbyId = null;
@@ -167,7 +210,7 @@ export default function () {
   const start = Date.now();
 
   try {
-    const group = getPlayers();
+    const group = getPlayers(data);
     const created = requireStatus(
       jsonPost('lobby', '/lobbies/new', {
         name: `k6 ${runId}`,
@@ -222,8 +265,19 @@ export default function () {
     if (!impostor || !round) throw new Error('No impostor or round returned by Orchestrator');
 
     for (const player of group) {
-      const imageKey = submitAnswer(player, lobbyId, round, traceId);
-      if (imageKey) imageKeys.push(imageKey);
+      requireStatus(
+        jsonPost(
+          'orchestrator', '/message/chat',
+          { lobby_id: lobbyId, message: `Load test ${runId} chat message` },
+          player.token, 'chat', traceId,
+        ),
+        201,
+        'chat',
+      );
+    }
+
+    for (const player of group) {
+      submitAnswer(player, lobbyId, round, traceId, imageKeys);
     }
 
     const voting = requireStatus(
