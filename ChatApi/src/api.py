@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated
@@ -14,6 +15,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket,
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from redis.exceptions import RedisError
+
+from . import request_logging
 
 
 ACCOUNTS_API_URL = os.environ.get("ACCOUNTS_API_URL", "http://accounts-api:8000").rstrip("/")
@@ -92,6 +95,44 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Chat Service", lifespan=lifespan)
+
+_VALID_TRACE_ID = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    supplied_trace_id = request.headers.get("X-Trace-ID", "")
+    trace_id = (
+        supplied_trace_id
+        if _VALID_TRACE_ID.fullmatch(supplied_trace_id)
+        else uuid4().hex
+    )
+    request.state.trace_id = trace_id
+
+    try:
+        response = await call_next(request)
+    except Exception:
+        request_logging.log(
+            f"request_failed method={request.method} path={request.url.path}",
+            trace_id,
+            request_logging.LogLevel.ERROR,
+        )
+        raise
+
+    level = (
+        request_logging.LogLevel.ERROR
+        if response.status_code >= 500
+        else request_logging.LogLevel.WARN
+        if response.status_code >= 400
+        else request_logging.LogLevel.INFO
+    )
+    request_logging.log(
+        f"request method={request.method} path={request.url.path} status={response.status_code}",
+        trace_id,
+        level,
+    )
+    response.headers["X-Trace-ID"] = trace_id
+    return response
 
 
 async def authenticate_token(token: str, client: httpx.AsyncClient) -> UserClaims:
