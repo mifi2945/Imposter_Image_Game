@@ -1,0 +1,45 @@
+timeout: 2400s
+
+substitutions:
+  _CLUSTER_NAME: imposter-cluster
+  _CLUSTER_LOCATION: us-central1
+  _ACCOUNTS_URL: http://accounts-api-service.accounts.svc.cluster.local:8000
+  _FILES_URL: http://files-api.files.svc.cluster.local
+  _LOBBY_URL: http://lobby-api.lobbies.svc.cluster.local
+  _ORCHESTRATOR_URL: http://orchestrator-api.orchestrator.svc.cluster.local
+  _ROUNDS_PER_SECOND: "1"
+  _DURATION: 1m
+  _PLAYERS: "4"
+  _ANSWER_MODE: files
+  _PRE_ALLOCATED_VUS: "2"
+  _MAX_VUS: "8"
+  _ROUND_P95_MS: "15000"
+
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/loadtest-user-credentials/versions/latest
+      env: TEST_USERS_JSON
+
+steps:
+  - name: gcr.io/cloud-builders/kubectl
+    entrypoint: bash
+    args: ["load-tests/run-in-cluster.sh"]
+    env:
+      - CLOUDSDK_COMPUTE_REGION=${_CLUSTER_LOCATION}
+      - CLOUDSDK_CONTAINER_CLUSTER=${_CLUSTER_NAME}
+      - BUILD_ID=$BUILD_ID
+      - ACCOUNTS_URL=${_ACCOUNTS_URL}
+      - FILES_URL=${_FILES_URL}
+      - LOBBY_URL=${_LOBBY_URL}
+      - ORCHESTRATOR_URL=${_ORCHESTRATOR_URL}
+      - ROUNDS_PER_SECOND=${_ROUNDS_PER_SECOND}
+      - DURATION=${_DURATION}
+      - PLAYERS=${_PLAYERS}
+      - ANSWER_MODE=${_ANSWER_MODE}
+      - PRE_ALLOCATED_VUS=${_PRE_ALLOCATED_VUS}
+      - MAX_VUS=${_MAX_VUS}
+      - ROUND_P95_MS=${_ROUND_P95_MS}
+    secretEnv: ["TEST_USERS_JSON"]
+
+options:
+  logging: CLOUD_LOGGING_ONLY
