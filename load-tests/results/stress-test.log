@@ -1,0 +1,226 @@
+
+starting build "232c62cd-1f54-433e-8070-47f7c28c61e4"
+FETCHSOURCE
+From https://github.com/mifi2945/Imposter_Image_Game
+ * branch            25e612f204124ef83742dbc02b34fac7f6d490ce -> FETCH_HEAD
+HEAD is now at 25e612f Remove load workflow
+GitCommit:
+25e612f204124ef83742dbc02b34fac7f6d490ce
+BUILD
+Already have image (with digest): gcr.io/cloud-builders/kubectl
+Fetching cluster endpoint and auth data.
+kubeconfig entry generated for imposter-cluster.
+configmap/k6-round-script-232c62cd1f54433e807047f7c28c61e4 created
+secret/k6-round-users-232c62cd1f54433e807047f7c28c61e4 created
+job.batch/k6-round-232c62cd1f54433e807047f7c28c61e4 created
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+     execution: local
+        script: /scripts/load-tests/round.js
+        output: -
+     scenarios: (100.00%) 1 scenario, 8 max VUs, 2m0s max duration (incl. graceful stop):
+              * game_rounds: 1.00 iterations/s for 1m0s (maxVUs: 2-8, gracefulStop: 1m0s)
+Run           [ 100% ] setup()
+game_rounds   [   0% ]
+Run           [ 100% ] setup()
+game_rounds   [   0% ]
+Run           [ 100% ] setup()
+game_rounds   [   0% ]
+Run           [ 100% ] setup()
+game_rounds   [   0% ]
+Run           [ 100% ] setup()
+game_rounds   [   0% ]
+Run           [ 100% ] setup()
+game_rounds   [   0% ]
+running (0m07.0s), 1/2 VUs, 0 complete and 0 interrupted iterations
+game_rounds   [   1% ] 1/2 VUs  0m00.6s/1m0s  1.00 iters/s
+running (0m08.0s), 2/2 VUs, 0 complete and 0 interrupted iterations
+game_rounds   [   3% ] 2/2 VUs  0m01.6s/1m0s  1.00 iters/s
+running (0m09.0s), 2/3 VUs, 0 complete and 0 interrupted iterations
+game_rounds   [   4% ] 2/3 VUs  0m02.6s/1m0s  1.00 iters/s
+running (0m10.0s), 3/3 VUs, 0 complete and 0 interrupted iterations
+game_rounds   [   6% ] 3/3 VUs  0m03.6s/1m0s  1.00 iters/s
+running (0m11.0s), 2/4 VUs, 1 complete and 0 interrupted iterations
+game_rounds   [   8% ] 2/4 VUs  0m04.6s/1m0s  1.00 iters/s
+running (0m12.0s), 2/4 VUs, 2 complete and 0 interrupted iterations
+game_rounds   [   9% ] 2/4 VUs  0m05.6s/1m0s  1.00 iters/s
+running (0m13.0s), 3/4 VUs, 2 complete and 0 interrupted iterations
+game_rounds   [  11% ] 3/4 VUs  0m06.6s/1m0s  1.00 iters/s
+running (0m14.0s), 4/4 VUs, 2 complete and 0 interrupted iterations
+game_rounds   [  13% ] 4/4 VUs  0m07.6s/1m0s  1.00 iters/s
+running (0m15.0s), 4/5 VUs, 2 complete and 0 interrupted iterations
+game_rounds   [  14% ] 4/5 VUs  0m08.6s/1m0s  1.00 iters/s
+running (0m16.0s), 4/5 VUs, 3 complete and 0 interrupted iterations
+game_rounds   [  16% ] 4/5 VUs  0m09.6s/1m0s  1.00 iters/s
+running (0m17.0s), 4/5 VUs, 4 complete and 0 interrupted iterations
+game_rounds   [  18% ] 4/5 VUs  0m10.6s/1m0s  1.00 iters/s
+running (0m18.0s), 4/5 VUs, 5 complete and 0 interrupted iterations
+game_rounds   [  19% ] 4/5 VUs  0m11.6s/1m0s  1.00 iters/s
+running (0m19.0s), 5/5 VUs, 5 complete and 0 interrupted iterations
+game_rounds   [  21% ] 5/5 VUs  0m12.6s/1m0s  1.00 iters/s
+running (0m20.0s), 4/5 VUs, 7 complete and 0 interrupted iterations
+game_rounds   [  23% ] 4/5 VUs  0m13.6s/1m0s  1.00 iters/s
+running (0m21.0s), 4/5 VUs, 8 complete and 0 interrupted iterations
+game_rounds   [  24% ] 4/5 VUs  0m14.6s/1m0s  1.00 iters/s
+running (0m22.0s), 4/5 VUs, 9 complete and 0 interrupted iterations
+game_rounds   [  26% ] 4/5 VUs  0m15.6s/1m0s  1.00 iters/s
+running (0m23.0s), 5/5 VUs, 9 complete and 0 interrupted iterations
+game_rounds   [  28% ] 5/5 VUs  0m16.6s/1m0s  1.00 iters/s
+running (0m24.0s), 5/6 VUs, 9 complete and 0 interrupted iterations
+game_rounds   [  29% ] 5/6 VUs  0m17.6s/1m0s  1.00 iters/s
+running (0m25.0s), 6/6 VUs, 9 complete and 0 interrupted iterations
+game_rounds   [  31% ] 6/6 VUs  0m18.6s/1m0s  1.00 iters/s
+running (0m26.0s), 6/7 VUs, 9 complete and 0 interrupted iterations
+game_rounds   [  33% ] 6/7 VUs  0m19.6s/1m0s  1.00 iters/s
+running (0m27.0s), 6/7 VUs, 10 complete and 0 interrupted iterations
+game_rounds   [  34% ] 6/7 VUs  0m20.6s/1m0s  1.00 iters/s
+running (0m28.0s), 7/7 VUs, 10 complete and 0 interrupted iterations
+game_rounds   [  36% ] 7/7 VUs  0m21.6s/1m0s  1.00 iters/s
+running (0m29.0s), 7/7 VUs, 11 complete and 0 interrupted iterations
+game_rounds   [  38% ] 7/7 VUs  0m22.6s/1m0s  1.00 iters/s
+running (0m30.0s), 5/8 VUs, 13 complete and 0 interrupted iterations
+game_rounds   [  39% ] 5/8 VUs  0m23.6s/1m0s  1.00 iters/s
+running (0m31.0s), 6/8 VUs, 13 complete and 0 interrupted iterations
+game_rounds   [  41% ] 6/8 VUs  0m24.6s/1m0s  1.00 iters/s
+running (0m32.0s), 7/8 VUs, 13 complete and 0 interrupted iterations
+game_rounds   [  43% ] 7/8 VUs  0m25.6s/1m0s  1.00 iters/s
+running (0m33.0s), 7/8 VUs, 14 complete and 0 interrupted iterations
+game_rounds   [  44% ] 7/8 VUs  0m26.6s/1m0s  1.00 iters/s
+running (0m34.0s), 8/8 VUs, 14 complete and 0 interrupted iterations
+game_rounds   [  46% ] 8/8 VUs  0m27.6s/1m0s  1.00 iters/s
+time="2026-12-10T19:55:17Z" level=warning msg="Insufficient VUs, reached 8 active VUs and cannot initialize more" executor=constant-arrival-rate scenario=game_rounds
+running (0m35.0s), 8/8 VUs, 14 complete and 0 interrupted iterations
+game_rounds   [  48% ] 8/8 VUs  0m28.6s/1m0s  1.00 iters/s
+running (0m36.0s), 8/8 VUs, 14 complete and 0 interrupted iterations
+game_rounds   [  49% ] 8/8 VUs  0m29.6s/1m0s  1.00 iters/s
+running (0m37.0s), 8/8 VUs, 15 complete and 0 interrupted iterations
+game_rounds   [  51% ] 8/8 VUs  0m30.6s/1m0s  1.00 iters/s
+running (0m38.0s), 8/8 VUs, 15 complete and 0 interrupted iterations
+game_rounds   [  53% ] 8/8 VUs  0m31.6s/1m0s  1.00 iters/s
+running (0m39.0s), 8/8 VUs, 15 complete and 0 interrupted iterations
+game_rounds   [  54% ] 8/8 VUs  0m32.6s/1m0s  1.00 iters/s
+running (0m40.0s), 6/8 VUs, 18 complete and 0 interrupted iterations
+game_rounds   [  56% ] 6/8 VUs  0m33.6s/1m0s  1.00 iters/s
+running (0m41.0s), 7/8 VUs, 18 complete and 0 interrupted iterations
+game_rounds   [  58% ] 7/8 VUs  0m34.6s/1m0s  1.00 iters/s
+running (0m42.0s), 7/8 VUs, 19 complete and 0 interrupted iterations
+game_rounds   [  59% ] 7/8 VUs  0m35.6s/1m0s  1.00 iters/s
+running (0m43.0s), 8/8 VUs, 19 complete and 0 interrupted iterations
+game_rounds   [  61% ] 8/8 VUs  0m36.6s/1m0s  1.00 iters/s
+running (0m44.0s), 8/8 VUs, 20 complete and 0 interrupted iterations
+game_rounds   [  63% ] 8/8 VUs  0m37.6s/1m0s  1.00 iters/s
+running (0m45.0s), 8/8 VUs, 20 complete and 0 interrupted iterations
+game_rounds   [  64% ] 8/8 VUs  0m38.6s/1m0s  1.00 iters/s
+running (0m46.0s), 8/8 VUs, 20 complete and 0 interrupted iterations
+game_rounds   [  66% ] 8/8 VUs  0m39.6s/1m0s  1.00 iters/s
+running (0m47.0s), 7/8 VUs, 21 complete and 0 interrupted iterations
+game_rounds   [  68% ] 7/8 VUs  0m40.6s/1m0s  1.00 iters/s
+running (0m48.0s), 6/8 VUs, 23 complete and 0 interrupted iterations
+game_rounds   [  69% ] 6/8 VUs  0m41.6s/1m0s  1.00 iters/s
+running (0m49.0s), 6/8 VUs, 24 complete and 0 interrupted iterations
+game_rounds   [  71% ] 6/8 VUs  0m42.6s/1m0s  1.00 iters/s
+running (0m50.0s), 6/8 VUs, 25 complete and 0 interrupted iterations
+game_rounds   [  73% ] 6/8 VUs  0m43.6s/1m0s  1.00 iters/s
+running (0m51.0s), 7/8 VUs, 25 complete and 0 interrupted iterations
+game_rounds   [  74% ] 7/8 VUs  0m44.6s/1m0s  1.00 iters/s
+running (0m52.0s), 6/8 VUs, 27 complete and 0 interrupted iterations
+game_rounds   [  76% ] 6/8 VUs  0m45.6s/1m0s  1.00 iters/s
+running (0m53.0s), 7/8 VUs, 27 complete and 0 interrupted iterations
+game_rounds   [  78% ] 7/8 VUs  0m46.6s/1m0s  1.00 iters/s
+running (0m54.0s), 8/8 VUs, 27 complete and 0 interrupted iterations
+game_rounds   [  79% ] 8/8 VUs  0m47.6s/1m0s  1.00 iters/s
+running (0m55.0s), 7/8 VUs, 28 complete and 0 interrupted iterations
+game_rounds   [  81% ] 7/8 VUs  0m48.6s/1m0s  1.00 iters/s
+running (0m56.0s), 8/8 VUs, 28 complete and 0 interrupted iterations
+game_rounds   [  83% ] 8/8 VUs  0m49.6s/1m0s  1.00 iters/s
+running (0m57.0s), 8/8 VUs, 28 complete and 0 interrupted iterations
+game_rounds   [  84% ] 8/8 VUs  0m50.6s/1m0s  1.00 iters/s
+running (0m58.0s), 8/8 VUs, 28 complete and 0 interrupted iterations
+game_rounds   [  86% ] 8/8 VUs  0m51.6s/1m0s  1.00 iters/s
+running (0m59.0s), 7/8 VUs, 29 complete and 0 interrupted iterations
+game_rounds   [  88% ] 7/8 VUs  0m52.6s/1m0s  1.00 iters/s
+running (1m00.0s), 7/8 VUs, 30 complete and 0 interrupted iterations
+game_rounds   [  89% ] 7/8 VUs  0m53.6s/1m0s  1.00 iters/s
+running (1m01.0s), 6/8 VUs, 32 complete and 0 interrupted iterations
+game_rounds   [  91% ] 6/8 VUs  0m54.6s/1m0s  1.00 iters/s
+running (1m02.0s), 7/8 VUs, 32 complete and 0 interrupted iterations
+game_rounds   [  93% ] 7/8 VUs  0m55.6s/1m0s  1.00 iters/s
+running (1m03.0s), 6/8 VUs, 34 complete and 0 interrupted iterations
+game_rounds   [  94% ] 6/8 VUs  0m56.6s/1m0s  1.00 iters/s
+running (1m04.0s), 6/8 VUs, 35 complete and 0 interrupted iterations
+game_rounds   [  96% ] 6/8 VUs  0m57.6s/1m0s  1.00 iters/s
+running (1m05.0s), 6/8 VUs, 36 complete and 0 interrupted iterations
+game_rounds   [  98% ] 6/8 VUs  0m58.6s/1m0s  1.00 iters/s
+running (1m06.0s), 7/8 VUs, 36 complete and 0 interrupted iterations
+game_rounds   [  99% ] 7/8 VUs  0m59.6s/1m0s  1.00 iters/s
+running (1m07.0s), 8/8 VUs, 36 complete and 0 interrupted iterations
+game_rounds ↓ [ 100% ] 8/8 VUs  1m0s  1.00 iters/s
+running (1m08.0s), 8/8 VUs, 36 complete and 0 interrupted iterations
+game_rounds ↓ [ 100% ] 8/8 VUs  1m0s  1.00 iters/s
+running (1m09.0s), 7/8 VUs, 37 complete and 0 interrupted iterations
+game_rounds ↓ [ 100% ] 8/8 VUs  1m0s  1.00 iters/s
+running (1m10.0s), 7/8 VUs, 37 complete and 0 interrupted iterations
+game_rounds ↓ [ 100% ] 8/8 VUs  1m0s  1.00 iters/s
+running (1m11.0s), 6/8 VUs, 38 complete and 0 interrupted iterations
+game_rounds ↓ [ 100% ] 8/8 VUs  1m0s  1.00 iters/s
+running (1m12.0s), 4/8 VUs, 40 complete and 0 interrupted iterations
+game_rounds ↓ [ 100% ] 8/8 VUs  1m0s  1.00 iters/s
+running (1m13.0s), 3/8 VUs, 41 complete and 0 interrupted iterations
+game_rounds ↓ [ 100% ] 8/8 VUs  1m0s  1.00 iters/s
+     ✓ create_lobby returns 201
+     ✓ join returns 200
+     ✓ start returns 200
+     ✓ question returns 200
+     ✓ chat returns 201
+     ✓ upload returns 201
+     ✓ download returns 200
+     ✓ voting_status returns 200
+     ✓ vote returns 200
+     ✓ finished_status returns 200
+     ✓ image cleanup returns 204
+     ✓ player cleanup returns 200
+     █ setup
+       ✓ sign_in returns 200
+     checks.........................: 100.00% 1572 out of 1572
+     data_received..................: 24 MB   332 kB/s
+     data_sent......................: 25 MB   336 kB/s
+     dropped_iterations.............: 17      0.231539/s
+     http_req_blocked...............: avg=402.3µs     min=2.55µs   med=7.76µs   max=59.2ms   p(90)=12.35µs  p(95)=72.93µs 
+     http_req_connecting............: avg=116.97µs    min=0s       med=0s       max=45ms     p(90)=0s       p(95)=0s      
+     http_req_duration..............: avg=277.83ms    min=10.44ms  med=105.11ms max=3.63s    p(90)=757.44ms p(95)=1.13s   
+       { expected_response:true }...: avg=277.83ms    min=10.44ms  med=105.11ms max=3.63s    p(90)=757.44ms p(95)=1.13s   
+     ✓ { service:accounts }.........: avg=1.12s       min=286.43ms med=986.78ms max=2.68s    p(90)=2s       p(95)=2s      
+     ✓ { service:files }............: avg=165.18ms    min=44.66ms  med=92.75ms  max=1.93s    p(90)=369.85ms p(95)=557.3ms 
+     ✓ { service:lobby }............: avg=433.46ms    min=13.17ms  med=181.95ms max=3.63s    p(90)=1.08s    p(95)=1.52s   
+     ✓ { service:orchestrator }.....: avg=149.3ms     min=10.44ms  med=70.19ms  max=1.75s    p(90)=356.12ms p(95)=593.58ms
+   ✓ http_req_failed................: 0.00%   0 out of 1572
+     ✓ { service:accounts }.........: 0.00%   0 out of 32
+     ✓ { service:files }............: 0.00%   0 out of 528
+     ✓ { service:lobby }............: 0.00%   0 out of 572
+     ✓ { service:orchestrator }.....: 0.00%   0 out of 440
+     http_req_receiving.............: avg=1.52ms      min=43.43µs  med=332.39µs max=179.23ms p(90)=2.16ms   p(95)=3.51ms  
+     http_req_sending...............: avg=86.93µs     min=9.09µs   med=36.49µs  max=2.39ms   p(90)=176.73µs p(95)=236.73µs
+     http_req_tls_handshaking.......: avg=0s          min=0s       med=0s       max=0s       p(90)=0s       p(95)=0s      
+     http_req_waiting...............: avg=276.22ms    min=10.19ms  med=103.94ms max=3.63s    p(90)=753.12ms p(95)=1.13s   
+     http_reqs......................: 1572    21.410522/s
+     ✓ { service:accounts }.........: 32      0.435838/s
+     ✓ { service:files }............: 528     7.19132/s
+     ✓ { service:lobby }............: 572     7.790597/s
+     ✓ { service:orchestrator }.....: 440     5.992767/s
+     iteration_duration.............: avg=9.13s       min=4.15s    med=9.27s    max=14.12s   p(90)=11.79s   p(95)=12.69s  
+     iterations.....................: 44      0.599277/s
+   ✓ round_duration_ms..............: avg=8230.977273 min=2927     med=8506     max=13465    p(90)=10909    p(95)=12219.6 
+   ✓ round_success..................: 100.00% 44 out of 44
+     rounds_completed...............: 44      0.599277/s
+     vus............................: 3       min=0            max=8
+     vus_max........................: 8       min=2            max=8
+running (1m13.4s), 0/8 VUs, 44 complete and 0 interrupted iterations
+game_rounds ✓ [ 100% ] 0/8 VUs  1m0s  1.00 iters/s
+job.batch "k6-round-232c62cd1f54433e807047f7c28c61e4" deleted from load-tests namespace
+configmap "k6-round-script-232c62cd1f54433e807047f7c28c61e4" deleted from load-tests namespace
+secret "k6-round-users-232c62cd1f54433e807047f7c28c61e4" deleted from load-tests namespace
+PUSH
+DONE
