@@ -24,6 +24,7 @@ gcloud container clusters get-credentials "$CLOUDSDK_CONTAINER_CLUSTER" \
 
 namespace="load-tests"
 suffix="${BUILD_ID//-/}"
+run_id="${suffix:0:30}"
 job_name="k6-round-${suffix}"
 config_map_name="k6-round-script-${suffix}"
 secret_name="k6-round-users-${suffix}"
@@ -98,7 +99,7 @@ spec:
             - name: ROUND_P95_MS
               value: "${ROUND_P95_MS}"
             - name: RUN_ID
-              value: "${suffix}"
+              value: "${run_id}"
           resources:
             requests:
               cpu: 500m
