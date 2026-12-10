@@ -135,12 +135,14 @@ async def get_current_user(
 
 async def ensure_lobby_member(
     lobby_id: str,
-    user: UserClaims,
+    username: str,
+    authorization: str,
     client: httpx.AsyncClient,
 ) -> None:
     try:
         response = await client.get(
-            f"{LOBBY_API_URL}/lobbies/{quote(lobby_id, safe='')}"
+            f"{LOBBY_API_URL}/lobbies/{quote(lobby_id, safe='')}",
+            headers={"Authorization": authorization},
         )
     except httpx.HTTPError as exc:
         raise HTTPException(
@@ -157,7 +159,7 @@ async def ensure_lobby_member(
         )
 
     usernames = response.json().get("usernames", [])
-    if user.sub not in {username.lower() for username in usernames}:
+    if username not in {member.lower() for member in usernames}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You are not a member of this lobby",
@@ -177,14 +179,16 @@ async def send_message(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Service account must identify the message author",
             )
-        author = UserClaims(sub=x_acting_user.strip().lower(), exp=user.exp, role="user")
+        author = x_acting_user.strip().lower()
     else:
-        author = user
-    await ensure_lobby_member(body.lobby_id, author, request.app.state.http)
+        author = user.sub
+    await ensure_lobby_member(
+        body.lobby_id, author, request.headers["Authorization"], request.app.state.http
+    )
     message = ChatMessage(
         id=str(uuid4()),
         lobby_id=body.lobby_id,
-        username=author.sub,
+        username=author,
         message=body.message,
         created_at=datetime.now(timezone.utc),
     )
@@ -207,7 +211,7 @@ async def chat_updates(websocket: WebSocket, lobby_id: str) -> None:
         if not isinstance(token, str) or not token:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token required")
         user = await authenticate_token(token, websocket.app.state.http)
-        await ensure_lobby_member(lobby_id, user, websocket.app.state.http)
+        await ensure_lobby_member(lobby_id, user.sub, f"Bearer {token}", websocket.app.state.http)
     except WebSocketDisconnect:
         return
     except asyncio.TimeoutError:

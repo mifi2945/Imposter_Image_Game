@@ -1,6 +1,7 @@
 import asyncio
 import json
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -104,20 +105,28 @@ def chat_redis(monkeypatch):
     fake = FakeRedis()
     monkeypatch.setattr(api.redis, "from_url", lambda *args, **kwargs: fake)
 
-    async def current_user():
+    async def authenticate(token, client):
+        if token == "service-token":
+            return UserClaims(sub="orchestrator", exp=2_000_000_000, role="service")
+        assert token == "valid-token"
         return UserClaims(sub="alice", exp=2_000_000_000, role="user")
 
-    async def lobby_member(*args, **kwargs):
-        return None
+    monkeypatch.setattr(api, "authenticate_token", authenticate)
+    return fake
 
-    app.dependency_overrides[api.get_current_user] = current_user
-    monkeypatch.setattr(api, "ensure_lobby_member", lobby_member)
-    yield fake
-    app.dependency_overrides.clear()
+
+def mock_lobby(test_client, expected_token):
+    def lookup(request):
+        assert str(request.url) == f"{api.LOBBY_API_URL}/lobbies/lobby-1"
+        assert request.headers["Authorization"] == f"Bearer {expected_token}"
+        return httpx.Response(200, json={"usernames": ["Alice"]})
+
+    test_client.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(lookup))
 
 
 def test_send_message_stores_and_publishes_to_lobby(chat_redis):
-    with TestClient(app) as test_client:
+    with TestClient(app, headers={"Authorization": "Bearer valid-token"}) as test_client:
+        mock_lobby(test_client, "valid-token")
         response = test_client.post(
             "/messages",
             json={"lobby_id": "lobby-1", "message": "  hello lobby  "},
@@ -133,18 +142,9 @@ def test_send_message_stores_and_publishes_to_lobby(chat_redis):
     assert chat_redis.published[0][0] == "chat:lobby-1:events"
 
 
-def test_service_message_uses_validated_acting_user(chat_redis, monkeypatch):
-    async def service_user():
-        return UserClaims(sub="accounts", exp=2_000_000_000, role="service")
-
-    observed = []
-
-    async def lobby_member(lobby_id, user, client):
-        observed.append((lobby_id, user.sub))
-
-    app.dependency_overrides[api.get_current_user] = service_user
-    monkeypatch.setattr(api, "ensure_lobby_member", lobby_member)
-    with TestClient(app) as test_client:
+def test_service_message_uses_validated_acting_user(chat_redis):
+    with TestClient(app, headers={"Authorization": "Bearer service-token"}) as test_client:
+        mock_lobby(test_client, "service-token")
         assert test_client.post(
             "/messages", json={"lobby_id": "lobby-1", "message": "hello"}
         ).status_code == 400
@@ -155,11 +155,11 @@ def test_service_message_uses_validated_acting_user(chat_redis, monkeypatch):
         )
     assert response.status_code == 201
     assert response.json()["username"] == "alice"
-    assert observed == [("lobby-1", "alice")]
+
 
 
 def test_send_message_rejects_blank_content(chat_redis):
-    with TestClient(app) as test_client:
+    with TestClient(app, headers={"Authorization": "Bearer valid-token"}) as test_client:
         response = test_client.post(
             "/messages",
             json={"lobby_id": "lobby-1", "message": "   "},
@@ -169,7 +169,8 @@ def test_send_message_rejects_blank_content(chat_redis):
 
 
 def test_user_cannot_impersonate_with_acting_user_header(chat_redis):
-    with TestClient(app) as test_client:
+    with TestClient(app, headers={"Authorization": "Bearer valid-token"}) as test_client:
+        mock_lobby(test_client, "valid-token")
         response = test_client.post(
             "/messages",
             json={"lobby_id": "lobby-1", "message": "hello"},
@@ -179,7 +180,7 @@ def test_user_cannot_impersonate_with_acting_user_header(chat_redis):
     assert response.json()["username"] == "alice"
 
 
-def test_websocket_replays_history_and_pushes_new_messages(chat_redis, monkeypatch):
+def test_websocket_replays_history_and_pushes_new_messages(chat_redis):
     history = {
         "id": "history-1",
         "lobby_id": "lobby-1",
@@ -189,13 +190,8 @@ def test_websocket_replays_history_and_pushes_new_messages(chat_redis, monkeypat
     }
     chat_redis.values["chat:lobby-1:history"] = [json.dumps(history)]
 
-    async def authenticate(token, client):
-        assert token == "valid-token"
-        return UserClaims(sub="alice", exp=2_000_000_000, role="user")
-
-    monkeypatch.setattr(api, "authenticate_token", authenticate)
-
     with TestClient(app) as test_client:
+        mock_lobby(test_client, "valid-token")
         with test_client.websocket_connect("/ws/lobby-1") as websocket:
             websocket.send_json({"access_token": "valid-token"})
             assert websocket.receive_json() == {"type": "history", "messages": [history]}
@@ -223,13 +219,9 @@ def test_websocket_preserves_lobby_failure_type(
     status_code,
     close_code,
 ):
-    async def authenticate(token, client):
-        return UserClaims(sub="alice", exp=2_000_000_000, role="user")
-
     async def reject_lobby_access(*args, **kwargs):
         raise HTTPException(status_code=status_code, detail="lobby access check failed")
 
-    monkeypatch.setattr(api, "authenticate_token", authenticate)
     monkeypatch.setattr(api, "ensure_lobby_member", reject_lobby_access)
 
     with TestClient(app) as test_client:
