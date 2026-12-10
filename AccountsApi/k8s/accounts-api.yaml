@@ -68,6 +68,7 @@ spec:
               secretProviderClass: accounts-api-keys
       nodeSelector:
         cloud.google.com/compute-class: "default"
+        iam.gke.io/gke-metadata-server-enabled: "true"
 ---
 apiVersion: "autoscaling/v2"
 kind: "HorizontalPodAutoscaler"
