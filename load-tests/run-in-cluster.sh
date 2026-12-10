@@ -2,6 +2,9 @@
 set -euo pipefail
 
 : "${BUILD_ID:?Cloud Build BUILD_ID is required}"
+: "${CLOUDSDK_CONTAINER_CLUSTER:?GKE cluster name is required}"
+: "${CLOUDSDK_COMPUTE_REGION:?GKE cluster region is required}"
+: "${CLOUDSDK_CORE_PROJECT:?GKE project ID is required}"
 : "${TEST_USERS_JSON:?Secret Manager test-user secret is required}"
 : "${ACCOUNTS_URL:?Accounts API URL is required}"
 : "${FILES_URL:?Files API URL is required}"
@@ -14,6 +17,10 @@ set -euo pipefail
 : "${PRE_ALLOCATED_VUS:?PRE_ALLOCATED_VUS is required}"
 : "${MAX_VUS:?MAX_VUS is required}"
 : "${ROUND_P95_MS:?ROUND_P95_MS is required}"
+
+gcloud container clusters get-credentials "$CLOUDSDK_CONTAINER_CLUSTER" \
+  --region="$CLOUDSDK_COMPUTE_REGION" \
+  --project="$CLOUDSDK_CORE_PROJECT"
 
 namespace="load-tests"
 suffix="${BUILD_ID//-/}"

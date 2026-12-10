@@ -33,13 +33,22 @@ Create at least 32 dedicated AccountsApi users for the default profile
 (`MAX_VUS=8`, `PLAYERS=4`). The helper creates users through `POST /sign_up`
 and prints a JSON credentials array; signup tokens are not printed:
 
+The `*.svc.cluster.local` address only resolves inside Kubernetes. From your
+machine, open a port-forward in one terminal:
+
+```bash
+kubectl -n accounts port-forward service/accounts-api-service 18000:8000
+```
+
+In another terminal, run the helper through that local port:
+
 ```bash
 python3 load-tests/create_test_users.py \
-  --accounts-url "http://127.0.0.1:8000" \
+  --accounts-url "http://127.0.0.1:18000" \
   --count 32
 ```
 
-Use the AccountsApi URL that is reachable from your machine. Keep the output
+Leave the port-forward running until account creation finishes. Keep the output
 private, then store the entire JSON array as the value for the Secret Manager
 secret `loadtest-user-credentials` in the same project used by Cloud Build:
 
