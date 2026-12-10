@@ -55,6 +55,14 @@ describe("authenticated API requests", () => {
         expect(fetchMock.mock.calls[2][1]?.headers).toMatchObject({
             Authorization: "Bearer renewed-access",
         });
+        const traceIds = fetchMock.mock.calls.map(([, options]) =>
+            new Headers(options?.headers).get("X-Trace-ID"),
+        );
+        expect(traceIds).toHaveLength(3);
+        expect(traceIds.every((traceId) => traceId !== null && /^[0-9a-f-]{36}$/i.test(traceId))).toBe(
+            true,
+        );
+        expect(new Set(traceIds).size).toBe(3);
         expect(store.getState().auth.accessToken).toBe("renewed-access");
         expect(store.getState().auth.refreshToken).toBe("refresh-secret");
     });

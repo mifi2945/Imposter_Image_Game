@@ -42,10 +42,15 @@ function isFormDataBody(body: RequestOptions["body"]): body is FormData {
     return typeof FormData !== "undefined" && body instanceof FormData;
 }
 
+function buildTraceId() {
+    return crypto.randomUUID();
+}
+
 function buildHeaders(accessToken: string, body: RequestOptions["body"]) {
     return {
         ...(!isFormDataBody(body) && { "Content-Type": "application/json" }),
         ...(accessToken && { Authorization: `Bearer ${accessToken}` }),
+        "X-Trace-ID": buildTraceId(),
     };
 }
 
@@ -66,7 +71,7 @@ function buildBody(body: RequestOptions["body"]) {
 export async function requestRefreshedAccessToken(username: string, refreshToken: string) {
     const response = await fetch(`${getServiceUrls().accounts}/refresh`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Trace-ID": buildTraceId() },
         body: JSON.stringify({ username, refresh_token: refreshToken }),
     });
 
