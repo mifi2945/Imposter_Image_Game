@@ -7,9 +7,9 @@ games per second, not player or HTTP requests per second. k6 reports actual
 `http_reqs` per second and `dropped_iterations`.
 
 The round test can use `ANSWER_MODE=direct` to submit synthetic image keys and
-avoid image storage, or `ANSWER_MODE=files` to upload/download/delete a tiny PNG
-through Files and Cloud Storage. The latter is the default for Cloud Build.
-The tiny image measures API/storage operations, not realistic image bandwidth.
+avoid image storage, or `ANSWER_MODE=files` to upload, download, and delete
+[`Colette/image.png`](../Colette/image.png) through Files and Cloud Storage.
+Cloud Build uses `files` mode by default.
 Each game is driven sequentially by one k6 VU, while separate games run
 concurrently. This provides a complete-game throughput test, not a simulation
 of independently timing every player action or browser/WebSocket behavior.

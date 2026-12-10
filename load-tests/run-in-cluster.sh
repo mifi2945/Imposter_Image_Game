@@ -37,6 +37,7 @@ printf '%s' "$TEST_USERS_JSON" > "$credentials_file"
 kubectl get namespace "$namespace" >/dev/null
 kubectl create configmap "$config_map_name" \
   --from-file=round.js=load-tests/round.js \
+  --from-file=colette.png=Colette/image.png \
   --namespace="$namespace" \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl create secret generic "$secret_name" \
@@ -60,7 +61,7 @@ spec:
       containers:
         - name: k6
           image: grafana/k6:0.54.0
-          args: ["run", "/scripts/round.js"]
+          args: ["run", "/scripts/load-tests/round.js"]
           env:
             - name: TEST_USERS_JSON
               valueFrom:
@@ -106,6 +107,11 @@ spec:
         - name: k6-script
           configMap:
             name: ${config_map_name}
+            items:
+              - key: round.js
+                path: load-tests/round.js
+              - key: colette.png
+                path: Colette/image.png
 EOF
 
 deadline=$((SECONDS + 1860))

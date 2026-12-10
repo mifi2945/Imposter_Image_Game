@@ -1,5 +1,4 @@
 import http from 'k6/http';
-import encoding from 'k6/encoding';
 import { check } from 'k6';
 import exec from 'k6/execution';
 import { Counter, Rate, Trend } from 'k6/metrics';
@@ -58,8 +57,7 @@ const roundsCompleted = new Counter('rounds_completed');
 const roundSuccess = new Rate('round_success');
 const roundDuration = new Trend('round_duration_ms');
 
-// A valid 1x1 red PNG. Only used for ANSWER_MODE=files.
-const png = encoding.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
+const answerImage = answerMode === 'files' ? open('../Colette/image.png', 'b') : null;
 
 function uuidV4() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
@@ -165,7 +163,7 @@ function submitAnswer(player, lobbyId, round, traceId, imageKeys) {
   const response = requireStatus(
     http.post(
       `${urls.files}/files/`,
-      { file: http.file(png, 'answer.png', 'image/png'), lobby_id: lobbyId, round: String(round) },
+      { file: http.file(answerImage, 'colette.png', 'image/png'), lobby_id: lobbyId, round: String(round) },
       params('files', 'upload', player.token, false, traceId),
     ),
     201,
